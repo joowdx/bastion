@@ -1,5 +1,7 @@
 package com.bastion.kiosk.ui.setup
 
+import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -30,9 +34,16 @@ import com.bastion.kiosk.auth.PinGate
 
 const val PROVISION_COMMAND = "adb shell dpm set-device-owner com.bastion.kiosk/.admin.BastionAdminReceiver"
 
-/** FR-002: shown until Bastion is device owner. */
+/** Lets Bastion tell a crash of the pinned app from a normal close (001 FR-016a). */
+const val GRANT_EXIT_INFO_COMMAND = "adb shell pm grant com.bastion.kiosk android.permission.DUMP"
+
+/**
+ * FR-002: shown until Bastion is device owner, so it is only composed when Bastion is not.
+ * On Android 11+ it also offers setup without a computer (003 FR-001, research R8).
+ */
 @Composable
 fun NotDeviceOwnerCard() {
+    val context = LocalContext.current
     Card(Modifier.fillMaxWidth().padding(top = 16.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text("Bastion is not the device owner", style = MaterialTheme.typography.titleMedium)
@@ -42,6 +53,18 @@ fun NotDeviceOwnerCard() {
                 Modifier.padding(vertical = 8.dp),
             )
             SelectionContainer { Text(PROVISION_COMMAND, fontFamily = FontFamily.Monospace) }
+            Text(
+                "Then, so Bastion can tell a crash of the kiosk app from a normal close:",
+                Modifier.padding(vertical = 8.dp),
+            )
+            SelectionContainer { Text(GRANT_EXIT_INFO_COMMAND, fontFamily = FontFamily.Monospace) }
+            if (Build.VERSION.SDK_INT >= 30) {
+                Text("No computer? Bastion can use this device's Wireless debugging instead.", Modifier.padding(top = 12.dp))
+                Button(
+                    onClick = { context.startActivity(Intent(context, SelfProvisionActivity::class.java)) },
+                    modifier = Modifier.padding(top = 8.dp),
+                ) { Text("Set up without a computer") }
+            }
         }
     }
 }

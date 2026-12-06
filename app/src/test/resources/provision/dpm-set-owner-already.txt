@@ -1,0 +1,2 @@
+Exception occurred while executing 'set-device-owner':
+java.lang.IllegalStateException: Trying to set the device owner (com.bastion.kiosk/.admin.BastionAdminReceiver), but device owner (ComponentInfo{com.example.mdm/com.example.mdm.AdminReceiver}) is already set.

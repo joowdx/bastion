@@ -25,7 +25,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // 003 research R2/R3: R8 strips the unused parts of BouncyCastle (pulled in by
+            // libadb for pairing) so the install grows by less than 6 MB (SC-006).
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -67,6 +70,11 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     debugImplementation(libs.compose.ui.tooling)
+
+    // 003 self-provisioning: adb client (pulls BouncyCastle + SPAKE2) and the TLS provider for pairing.
+    implementation(libs.libadb.android)
+    implementation(libs.conscrypt.android)
+    implementation(libs.bcprov)
 
     if (hasKnoxSdk) compileOnly(files(knoxJar))
 

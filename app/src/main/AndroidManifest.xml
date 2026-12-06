@@ -14,6 +14,18 @@
     <uses-permission android:name="com.samsung.android.knox.permission.KNOX_RESTRICTION_MGMT" />
     <uses-permission android:name="com.samsung.android.knox.permission.KNOX_CUSTOM_SYSTEM" />
 
+    <!-- 003 self-provisioning. INTERNET only so the in-app adb client can reach this device's
+         own Wireless debugging over 127.0.0.1 (constitution III, v1.3.0); no other network use.
+         POST_NOTIFICATIONS for the pairing-code reply notification (research R5).
+         ACCESS_NETWORK_STATE to show whether Wi-Fi is connected on the Prepare step (T028). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Granted over adb at setup; lets Bastion read the pinned app's exit records (FR-016a). -->
+    <uses-permission
+        android:name="android.permission.DUMP"
+        tools:ignore="ProtectedPermissions" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -77,6 +89,18 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity="com.bastion.kiosk.admin" />
+
+        <!-- 003 self-provisioning (contracts/setup-flow-ui.md). -->
+        <activity
+            android:name=".ui.setup.SelfProvisionActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.bastion.kiosk.admin" />
+
+        <!-- Notification reply target; reached only through Bastion's own PendingIntent. -->
+        <receiver
+            android:name=".provision.PairingCodeReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".admin.BastionAdminReceiver"

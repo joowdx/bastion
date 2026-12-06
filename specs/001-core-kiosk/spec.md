@@ -231,7 +231,10 @@ else changes.
   screen with the admin exit available.
 - **FR-016a**: In single-app mode, when the pinned app crashes or closes, Bastion MUST relaunch
   it within 3 seconds; after 3 failed launches within one minute it MUST show the fallback
-  screen (FR-016) with a Retry action.
+  screen (FR-016) with a Retry action. On Android 11+ with exit records readable (granted over
+  adb at setup), only a crash counts as a failure; any other close (for example Back on the
+  app's first screen) is relaunched without counting. Otherwise a launch failed when the app
+  closes less than 5 seconds after Bastion started it.
 - **FR-016b**: Admins MUST be able to turn each of these hardening controls on or off; each
   applies only while kiosk mode runs unless noted:
   - block safe-mode boot (default on, applies at all times while Bastion is device owner);

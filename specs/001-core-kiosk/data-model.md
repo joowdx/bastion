@@ -69,7 +69,9 @@ PIN: 4–8 digits. Kiosk cannot start while `pinHash` is empty.
 
 ## RelaunchTracker (in memory only)
 
-Timestamps of launch attempts for the pinned app in a 60 s window; 3 failures → fallback screen.
+Timestamps of failures of the pinned app in a 60 s window; 3 failures → fallback screen. A failure is
+a crash in Android's exit records when readable (`AppExits`, needs the DUMP grant), else an exit
+less than 5 s after launch.
 
 ## Derived: PolicyPlan (pure, never stored)
 

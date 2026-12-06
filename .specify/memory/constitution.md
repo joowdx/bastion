@@ -1,10 +1,11 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 → 1.2.0 (MINOR: principle I accessibility exception; MINOR: principle
-  III Knox license exception; PATCH: compile SDK 37.2 in Platform Constraints)
-- Modified principles: I. Device Owner Is the Only Enforcement Path (accessibility service
-  allowed solely to read the admin exit key combo)
-- Earlier: template → 1.0.0 (initial ratification)
+- Version change: 1.2.0 → 1.3.0 (MINOR: principle III loopback-only network exception for
+  in-app self-provisioning; Platform Constraints list the Wireless debugging route)
+- Modified principles: III. Local and Offline-First
+- Templates: plan/spec/tasks templates need no change
+- Earlier: 1.0.0 → 1.2.0 (principle I accessibility exception; principle III Knox license
+  exception; compile SDK 37.2); template → 1.0.0 (initial ratification)
 - Principles added: I. Device Owner Is the Only Enforcement Path; II. No Lockout (NON-NEGOTIABLE);
   III. Local and Offline-First; IV. Native Kotlin and Compose; V. Policy Logic Is Tested;
   VI. Simplicity
@@ -55,6 +56,10 @@ data on it.
 - One exception: activating an optional Samsung Knox license goes through the device's own Knox
   agent to Samsung's license server. Bastion MUST NOT request the INTERNET permission for it,
   and every non-Knox feature MUST keep working with no network.
+- One exception: Bastion MAY hold the INTERNET permission solely so that its one-time
+  self-provisioning can talk to the device's own Wireless debugging service over the loopback
+  address. Sockets MUST connect only to the loopback address, MUST be open only while the
+  admin is running self-provisioning, and no other code MAY open a network connection.
 
 Rationale: kiosks often run on locked-down or offline networks; remote management is a later,
 separately specified feature.
@@ -94,7 +99,8 @@ Rationale: the feature set is still being discovered; small surfaces are easier 
   37.2 (required by current Jetpack Compose).
 - Build on JDK 21 with the Gradle wrapper checked into the repo.
 - Package id `com.bastion.kiosk`; device admin receiver `.admin.BastionAdminReceiver`.
-- Provisioning in v1 is through `adb shell dpm set-device-owner`; QR/NFC provisioning is a
+- Provisioning is through `adb shell dpm set-device-owner` from a computer, or from inside
+  Bastion over the device's own Wireless debugging (Android 11+); QR/NFC provisioning is a
   later feature.
 
 ## Development Workflow
@@ -114,4 +120,4 @@ Rationale: the feature set is still being discovered; small surfaces are easier 
   wording.
 - Reviews of each feature MUST confirm compliance with principles I, II and V.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06
+**Version**: 1.3.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06

@@ -1,0 +1,2 @@
+Success: Device owner set to package ComponentInfo{com.bastion.kiosk/com.bastion.kiosk.admin.BastionAdminReceiver}
+Active admin set to component {com.bastion.kiosk/com.bastion.kiosk.admin.BastionAdminReceiver}

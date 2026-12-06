@@ -18,8 +18,9 @@ added, USB debugging on. The steps below change device state.
    ```bash
    adb install -t app/build/outputs/apk/debug/app-debug.apk
    adb shell dpm set-device-owner com.bastion.kiosk/.admin.BastionAdminReceiver
+   adb shell pm grant com.bastion.kiosk android.permission.DUMP
    ```
-   Expected: `Success: Device owner set`. Opening Bastion shows the setup screen, not the
+   Expected: `Success: Device owner set`; the grant prints nothing. Opening Bastion shows the setup screen, not the
    "not device owner" screen.
 2. In Bastion: set a PIN, enable the key-combo service when prompted, pick one app, start kiosk.
    Expected: US1 scenarios 1–2. Try home, back, recents, edge swipes, the shade and the power

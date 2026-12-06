@@ -1,0 +1,2 @@
+1 owner:
+User  0: admin=com.bastion.kiosk/.admin.BastionAdminReceiver,DeviceOwner

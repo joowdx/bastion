@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -39,6 +40,7 @@ import com.bastion.kiosk.BastionApp
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.exit.ComboKeyService
+import com.bastion.kiosk.policy.AppExits
 import com.bastion.kiosk.policy.RelaunchTracker
 import com.bastion.kiosk.ui.apps.loadApps
 import com.bastion.kiosk.ui.theme.BastionTheme
@@ -55,9 +57,12 @@ import kotlinx.coroutines.withContext
 class KioskHomeActivity : ComponentActivity() {
     private val app by lazy { BastionApp.from(this) }
     private val tracker = RelaunchTracker()
+    private val exits by lazy { AppExits(this) }
     private var config by mutableStateOf<KioskConfig?>(null)
     private var fallback by mutableStateOf<String?>(null)
     private var launchedPinned = false
+    private var launchedAt = 0L
+    private var launchedAtWall = 0L
     private var pendingLaunch: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,13 +139,18 @@ class KioskHomeActivity : ComponentActivity() {
             fallback = "No app is pinned. Open the admin screen to choose one."
             return
         }
-        if (launchedPinned && !tracker.onAppEnded(System.currentTimeMillis())) {
-            fallback = "The app stopped several times in a row."
-            return
-        }
+        val endedAt = SystemClock.elapsedRealtime()
         pendingLaunch?.cancel()
         pendingLaunch = lifecycleScope.launch {
-            if (launchedPinned) delay(RELAUNCH_DELAY_MS)
+            if (launchedPinned) {
+                // The delay also gives Android time to write the crash record.
+                delay(RELAUNCH_DELAY_MS)
+                val crashed = withContext(Dispatchers.IO) { exits.crashedSince(pkg, launchedAtWall) }
+                if (!tracker.onAppEnded(endedAt, launchedAt, crashed)) {
+                    fallback = "The app stopped several times in a row."
+                    return@launch
+                }
+            }
             if (!launch(pkg)) fallback = "The pinned app is not installed."
         }
     }
@@ -155,7 +165,11 @@ class KioskHomeActivity : ComponentActivity() {
     private fun launch(pkg: String): Boolean {
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
         return runCatching { startActivity(intent) }
-            .onSuccess { launchedPinned = true }
+            .onSuccess {
+                launchedPinned = true
+                launchedAt = SystemClock.elapsedRealtime()
+                launchedAtWall = System.currentTimeMillis()
+            }
             .isSuccess
     }
 

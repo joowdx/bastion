@@ -1,0 +1,2 @@
+Exception occurred while executing 'set-device-owner':
+java.lang.IllegalStateException: Not allowed to set the device owner because there are already several users on the device

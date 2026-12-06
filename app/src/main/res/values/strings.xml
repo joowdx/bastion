@@ -3,4 +3,39 @@
     <string name="app_name">Bastion</string>
     <string name="combo_service_label">Bastion exit key combo</string>
     <string name="combo_service_description">Watches only the volume keys. Holding Volume up and Volume down together for 3 seconds opens the Bastion admin PIN. Bastion does not read screen content.</string>
+    <!-- 003 self-provisioning: notification (contracts/setup-flow-ui.md) -->
+    <string name="setup_channel_name">Setup</string>
+    <string name="setup_channel_description">Pairing code entry while Bastion sets itself up as device owner.</string>
+    <string name="setup_notif_prompt_title">Enter pairing code</string>
+    <string name="setup_notif_prompt_text">Type the six-digit code from \"Pair device with pairing code\". Keep that dialog open.</string>
+    <string name="setup_notif_reply_label">Pairing code</string>
+    <string name="setup_notif_reply_action">Enter code</string>
+    <string name="setup_notif_working">Pairing…</string>
+    <string name="setup_notif_paired_title">Paired, return to Bastion</string>
+    <string name="setup_notif_paired_text">Tap to finish setting up.</string>
+    <string name="setup_notif_retry">Reply to try again.</string>
+    <string name="setup_code_invalid">The code must be six digits.</string>
+
+    <!-- 003 self-provisioning: failure messages (data-model.md SetupFailure, FR-008) -->
+    <string name="setup_fail_accounts_title">Remove accounts first</string>
+    <string name="setup_fail_accounts_body">Android only lets an app become device owner when no accounts are on the device. Found: %1$s. Remove them in Settings, then try again. You can add them back afterwards.</string>
+    <string name="setup_fail_users_title">Another user or a work profile is on the device</string>
+    <string name="setup_fail_users_body">Remove the other users and any work profile in Settings, then try again.</string>
+    <string name="setup_fail_owner_title">Another app is already the device owner</string>
+    <string name="setup_fail_owner_body">%1$s is the device owner. Only one app can be. Remove it from that app, or factory reset the device.</string>
+    <string name="setup_fail_owner_unknown">Another app</string>
+    <string name="setup_fail_wifi_title">Wi-Fi is required</string>
+    <string name="setup_fail_wifi_body">Wireless debugging only works on Wi-Fi. Connect to a Wi-Fi network, then try again.</string>
+    <string name="setup_fail_pairing_title">Pairing dialog not found</string>
+    <string name="setup_fail_pairing_body">Open Developer options → Wireless debugging → Pair device with pairing code, keep that dialog open, and enter the code from the notification.</string>
+    <string name="setup_fail_code_title">Code not accepted</string>
+    <string name="setup_fail_code_body">The code was wrong or expired. Enter the code that is showing in the pairing dialog now.</string>
+    <string name="setup_fail_adb_off_title">Wireless debugging is off</string>
+    <string name="setup_fail_adb_off_body">Turn on Developer options → Wireless debugging (allow it on this network if asked), then try again.</string>
+    <string name="setup_fail_lost_title">Connection lost</string>
+    <string name="setup_fail_lost_body">Wireless debugging stopped, often because Wi-Fi changed. Turn Wireless debugging back on and pair again with a new code.</string>
+    <string name="setup_fail_notifications_title">Notifications are off for Bastion</string>
+    <string name="setup_fail_notifications_body">The pairing code is entered from a notification. Allow notifications for Bastion, then try again.</string>
+    <string name="setup_fail_unknown_title">Could not become device owner</string>
+    <string name="setup_fail_unknown_body">Android refused the request. Its message: %1$s</string>
 </resources>

@@ -1,0 +1,3 @@
+Exception occurred while executing 'set-device-owner':
+java.lang.IllegalStateException: Not allowed to set the device owner because there are already some accounts on the device
+	at com.android.server.devicepolicy.DevicePolicyManagerService.enforceCanSetDeviceOwnerLocked(DevicePolicyManagerService.java:9123)

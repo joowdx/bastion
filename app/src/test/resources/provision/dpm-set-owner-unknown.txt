@@ -1,0 +1,2 @@
+Exception occurred while executing 'set-device-owner':
+java.lang.IllegalArgumentException: Unknown admin: ComponentInfo{com.bastion.kiosk/com.bastion.kiosk.admin.BastionAdminReceiver} Account {name=pat.example@gmail.com, type=com.google}

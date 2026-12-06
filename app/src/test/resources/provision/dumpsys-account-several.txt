@@ -1,0 +1,13 @@
+User UserInfo{0:Owner:c13}:
+  Accounts: 5
+    Account {name=pat.example@gmail.com, type=com.google}
+    Account {name=work.pat@gmail.com, type=com.google}
+    Account {name=+15550100, type=com.google.android.apps.tachyon}
+    Account {name=pat.example@samsung.test, type=com.osp.app.signin}
+    Account {name=Samsung Cloud, type=com.samsung.android.mobileservice}
+
+  AccountId, Action_Type, timestamp, UID, TableName, Key
+    1,action_account_add,2026-11-02 10:01:12,10141,accounts,1
+
+  RegisteredServicesCache: 2 services
+    ServiceInfo: AuthenticatorDescription {type=com.whatsapp}, ComponentInfo{com.whatsapp/com.whatsapp.accountsync.AccountAuthenticatorService}, uid 10200
