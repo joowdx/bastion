@@ -1,6 +1,7 @@
 package com.bastion.kiosk.ui
 
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -151,8 +152,26 @@ class KioskHomeActivity : ComponentActivity() {
                     return@launch
                 }
             }
-            if (!launch(pkg)) fallback = "The pinned app is not installed."
+            if (!launchPinned(pkg)) fallback = "The pinned app is not installed."
         }
+    }
+
+    /**
+     * Starts the pinned app in its own locked task and drops Bastion's lock first, so the app's
+     * task is the root locked task. Android never finishes or backgrounds that task's first screen,
+     * so Back there does nothing instead of closing the app. If the locked start is refused, falls
+     * back to a plain start under Bastion's own lock (Back then closes the app and it relaunches).
+     */
+    private fun launchPinned(pkg: String): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        val options = ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle()
+        runCatching { stopLockTask() }
+        return runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options) }
+            .onSuccess { markLaunched() }
+            .isSuccess || run {
+                holdLockTask()
+                launch(pkg)
+            }
     }
 
     private fun retry() {
@@ -165,12 +184,14 @@ class KioskHomeActivity : ComponentActivity() {
     private fun launch(pkg: String): Boolean {
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
         return runCatching { startActivity(intent) }
-            .onSuccess {
-                launchedPinned = true
-                launchedAt = SystemClock.elapsedRealtime()
-                launchedAtWall = System.currentTimeMillis()
-            }
+            .onSuccess { markLaunched() }
             .isSuccess
+    }
+
+    private fun markLaunched() {
+        launchedPinned = true
+        launchedAt = SystemClock.elapsedRealtime()
+        launchedAtWall = System.currentTimeMillis()
     }
 
     /** Kiosk off: behave as a pass-through HOME (R4). */

@@ -3,7 +3,8 @@ package com.bastion.kiosk.policy
 /**
  * Gives up relaunching the pinned app after [maxFailures] failures within [windowMillis]
  * (FR-016a). When Android's exit records are readable ([AppExits]), only a crash is a failure and
- * any other close (Back on the app's first screen, the app finishing itself) is relaunched
+ * any other close (the app finishing itself; Back on its first screen only if the locked start
+ * was refused) is relaunched
  * without counting. Without them, an exit less than [minRunMillis] after launch counts.
  */
 class RelaunchTracker(
