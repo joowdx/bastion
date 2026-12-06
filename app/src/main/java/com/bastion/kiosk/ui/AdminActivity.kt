@@ -2,10 +2,13 @@ package com.bastion.kiosk.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.bastion.kiosk.BastionApp
 import com.bastion.kiosk.auth.AdminSession
+import com.bastion.kiosk.config.ConfigBundle
+import com.bastion.kiosk.config.ConfigCodec
+import com.bastion.kiosk.config.DecodeResult
+import com.bastion.kiosk.config.ImportPreview
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.config.KioskState
@@ -42,16 +49,34 @@ import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.policy.StartProblem
 import com.bastion.kiosk.ui.settings.KnoxSection
 import com.bastion.kiosk.ui.settings.SettingsScreen
+import com.bastion.kiosk.ui.settings.TransferMessage
+import com.bastion.kiosk.ui.settings.TransferSection
+import com.bastion.kiosk.ui.settings.message
 import com.bastion.kiosk.ui.setup.NotDeviceOwnerCard
 import com.bastion.kiosk.ui.setup.SetupChecklist
 import com.bastion.kiosk.ui.theme.BastionTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 /** Admin screen: status, setup, start/stop and settings. Behind the PIN while kiosk runs (FR-017). */
 class AdminActivity : ComponentActivity() {
     private val app by lazy { BastionApp.from(this) }
     private var comboOn by mutableStateOf(false)
     private var deviceOwner by mutableStateOf(false)
+    private var transferMessage by mutableStateOf<TransferMessage?>(null)
+    private var pendingImport by mutableStateOf<Pair<ConfigBundle, ImportPreview>?>(null)
+
+    private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        closeFilePicker()
+        if (uri != null) export(uri) // null = picker cancelled: say nothing (US1-5)
+    }
+
+    private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        closeFilePicker()
+        if (uri != null) readImport(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,6 +166,15 @@ class AdminActivity : ComponentActivity() {
             }
             problems.forEach { Text(it.message(), color = MaterialTheme.colorScheme.error) }
 
+            TransferSection(
+                message = transferMessage,
+                preview = pendingImport?.second,
+                onExport = { openFilePicker(Intent.ACTION_CREATE_DOCUMENT) { exportLauncher.launch(EXPORT_NAME) } },
+                onImport = { openFilePicker(Intent.ACTION_OPEN_DOCUMENT) { importLauncher.launch(IMPORT_TYPES) } },
+                onConfirmImport = { confirmImport() },
+                onCancelImport = { pendingImport = null },
+            )
+
             SettingsScreen(config, change)
             KnoxSection(
                 available = app.knox.isAvailable(),
@@ -151,6 +185,88 @@ class AdminActivity : ComponentActivity() {
                 onChange = { o -> change { it.copy(knox = o) } },
             )
             Spacer(Modifier.height(48.dp))
+        }
+    }
+
+    // --- Export / import (002) ---
+
+    /** Lets the system file picker run inside lock task before opening it (research R8). */
+    private fun openFilePicker(action: String, launch: () -> Unit) {
+        transferMessage = null
+        val probe = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        val picker = packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+            ?.takeIf { it != "android" } // a chooser, not the picker itself
+        lifecycleScope.launch {
+            app.controller.allowFilePicker(picker)
+            launch()
+        }
+    }
+
+    private fun closeFilePicker() {
+        app.scope.launch { app.controller.allowFilePicker(null) }
+    }
+
+    private fun export(uri: Uri) {
+        lifecycleScope.launch {
+            transferMessage = try {
+                val text = ConfigCodec.encode(app.store.exportBundle())
+                withContext(Dispatchers.IO) {
+                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                        ?: error("no stream")
+                }
+                TransferMessage("Configuration saved. The file contains the PIN hash: keep it private.")
+            } catch (_: Exception) {
+                TransferMessage("Export failed: the file could not be written.", isError = true)
+            }
+        }
+    }
+
+    private fun readImport(uri: Uri) {
+        lifecycleScope.launch {
+            val bytes = try {
+                withContext(Dispatchers.IO) { readLimited(uri, ConfigCodec.MAX_BYTES + 1) }
+            } catch (_: Exception) {
+                null
+            }
+            if (bytes == null) {
+                transferMessage = TransferMessage("Import failed: the file could not be read.", isError = true)
+                return@launch
+            }
+            when (val result = ConfigCodec.decode(String(bytes, Charsets.UTF_8))) {
+                is DecodeResult.Error -> transferMessage = TransferMessage(result.message(), isError = true)
+                is DecodeResult.Ok -> {
+                    val preview = ImportPreview.of(result.bundle, packageName) {
+                        packageManager.getLaunchIntentForPackage(it) != null
+                    }
+                    pendingImport = result.bundle to preview
+                }
+            }
+        }
+    }
+
+    /** Reads at most [limit] bytes so a mis-picked large file is never loaded whole (research R3). */
+    private fun readLimited(uri: Uri, limit: Int): ByteArray? {
+        val input = contentResolver.openInputStream(uri) ?: return null
+        input.use {
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (out.size() < limit) {
+                val n = it.read(buf, 0, minOf(buf.size, limit - out.size()))
+                if (n < 0) break
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
+        }
+    }
+
+    private fun confirmImport() {
+        val (bundle, _) = pendingImport ?: return
+        pendingImport = null
+        lifecycleScope.launch {
+            app.store.importConfig(bundle.config, bundle.pin)
+            app.controller.reapply() // live session updates like a manual change (FR-011)
+            transferMessage = TransferMessage("Configuration imported.")
         }
     }
 
@@ -167,6 +283,9 @@ class AdminActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val EXPORT_NAME = "bastion-config.txt"
+        private val IMPORT_TYPES = arrayOf("text/plain", "application/octet-stream")
+
         /** [unlocked] is trusted because only Bastion's own code can call this. */
         fun open(context: Context, unlocked: Boolean) {
             if (unlocked) AdminSession.unlock()

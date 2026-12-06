@@ -85,6 +85,26 @@ class KioskConfigStore(private val context: Context) {
         ds.edit { it[K.FAILED] = a.failed; it[K.LOCKOUT_UNTIL] = a.lockoutUntil }
     }
 
+    // --- Export / import (002 data-model.md ConfigBundle) ---
+
+    suspend fun exportBundle(): ConfigBundle = ConfigBundle(config(), pinHash())
+
+    /**
+     * Replaces every kiosk setting and, when [pin] is given, the admin PIN in one edit so a
+     * failed write leaves nothing half-imported (002 FR-007, FR-010, research R5).
+     */
+    suspend fun importConfig(config: KioskConfig, pin: PinHasher.Hashed?) {
+        ds.edit { p ->
+            p.putConfig(config)
+            if (pin != null) {
+                p[K.PIN_HASH] = pin.hash
+                p[K.PIN_SALT] = pin.salt
+                p[K.FAILED] = 0
+                p[K.LOCKOUT_UNTIL] = 0L
+            }
+        }
+    }
+
     // --- Knox license (data-model.md KnoxLicense) ---
 
     suspend fun setKnoxLicense(key: String?, status: KnoxStatus, error: String? = null) {

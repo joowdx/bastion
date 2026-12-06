@@ -128,4 +128,16 @@ class KioskPlannerTest {
     @Test fun `knox hides bars only in full screen`() {
         assertFalse(planner.plan(single.copy(fullScreen = false), true, knoxReady = true).knox.hideSystemBars)
     }
+
+    @Test fun `extra packages join lock task only while active`() {
+        val plan = planner.plan(single, active = true, extraPackages = listOf("com.android.documentsui"))
+        assertEquals(listOf(self, "com.shop.pos", "com.android.documentsui"), plan.lockTaskPackages)
+        val off = planner.plan(single, active = false, extraPackages = listOf("com.android.documentsui"))
+        assertTrue(off.lockTaskPackages.isEmpty())
+    }
+
+    @Test fun `extra packages never duplicate bastion or allowed apps`() {
+        val plan = planner.plan(single, active = true, extraPackages = listOf(self, "com.shop.pos", ""))
+        assertEquals(listOf(self, "com.shop.pos"), plan.lockTaskPackages)
+    }
 }

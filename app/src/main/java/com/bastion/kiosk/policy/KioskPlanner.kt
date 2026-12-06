@@ -9,7 +9,16 @@ import com.bastion.kiosk.config.KioskConfig
  */
 class KioskPlanner(private val selfPackage: String) {
 
-    fun plan(config: KioskConfig, active: Boolean, knoxReady: Boolean = false): PolicyPlan {
+    /**
+     * [extraPackages] are let into lock task only while kiosk runs, e.g. the system file picker
+     * while the admin exports or imports a configuration (002 research R8).
+     */
+    fun plan(
+        config: KioskConfig,
+        active: Boolean,
+        knoxReady: Boolean = false,
+        extraPackages: List<String> = emptyList(),
+    ): PolicyPlan {
         val managed = managedRestrictions(config)
         val always = alwaysRestrictions(config)
         val bastionIsHome = active || config.bootBehavior == BootBehavior.ALWAYS_KIOSK
@@ -30,7 +39,9 @@ class KioskPlanner(private val selfPackage: String) {
 
         val on = managed + always
         return PolicyPlan(
-            lockTaskPackages = listOf(selfPackage) + config.cleanPackages(selfPackage),
+            lockTaskPackages = (listOf(selfPackage) + config.cleanPackages(selfPackage) + extraPackages)
+                .filter { it.isNotBlank() }
+                .distinct(),
             lockTaskFeatures = features(config),
             statusBarDisabled = true,
             restrictionsOn = on,

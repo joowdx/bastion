@@ -1,0 +1,160 @@
+package com.bastion.kiosk.config
+
+import com.bastion.kiosk.auth.PinHasher
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class ConfigCodecTest {
+    private val custom = KioskConfig(
+        mode = KioskMode.MULTI_APP,
+        allowedPackages = listOf("com.shop.menu", "com.shop.pay"),
+        fullScreen = false,
+        statusBar = true,
+        bootBehavior = BootBehavior.ALWAYS_KIOSK,
+        hardening = Hardening(
+            blockSafeBoot = false,
+            blockFactoryReset = false,
+            keepScreenOn = false,
+            lockVolume = true,
+            blockUsbTransfer = true,
+            blockAppInstalls = true,
+            disableCamera = true,
+            blockWifiBluetoothChanges = true,
+        ),
+        knox = KnoxOptions(
+            hideSystemBars = false,
+            blockMultiWindow = false,
+            blockEdgeAndTaskManager = false,
+            blockPowerOff = true,
+        ),
+    )
+    private val pin = PinHasher.Hashed(b64(32), b64(16))
+
+    private fun b64(n: Int) = Base64.getEncoder().encodeToString(ByteArray(n) { it.toByte() })
+    private fun ok(text: String) = (ConfigCodec.decode(text) as DecodeResult.Ok).bundle
+    private fun err(text: String) = ConfigCodec.decode(text) as DecodeResult.Error
+    private fun lines(bundle: ConfigBundle) = ConfigCodec.encode(bundle).lines().filter { it.isNotBlank() }
+
+    // --- US1: encode ---
+
+    @Test fun `encode writes every setting with its value`() {
+        val text = ConfigCodec.encode(ConfigBundle(custom))
+        listOf(
+            "format=1", "mode=MULTI_APP", "apps=com.shop.menu,com.shop.pay", "full_screen=false",
+            "status_bar=true", "boot_behavior=ALWAYS_KIOSK",
+            "hardening.block_safe_boot=false", "hardening.block_factory_reset=false",
+            "hardening.keep_screen_on=false", "hardening.lock_volume=true",
+            "hardening.block_usb_transfer=true", "hardening.block_app_installs=true",
+            "hardening.disable_camera=true", "hardening.block_wifi_bluetooth_changes=true",
+            "knox.hide_system_bars=false", "knox.block_multi_window=false",
+            "knox.block_edge_and_task_manager=false", "knox.block_power_off=true",
+        ).forEach { assertTrue("missing $it", text.lines().contains(it)) }
+    }
+
+    @Test fun `encode starts with the private-file comment then the format`() {
+        val l = lines(ConfigBundle(custom))
+        assertTrue(l[0].startsWith("#"))
+        assertTrue(l[0].contains("keep private"))
+        assertEquals("format=1", l[1])
+    }
+
+    @Test fun `pin lines appear only when a pin is set`() {
+        assertFalse(ConfigCodec.encode(ConfigBundle(custom)).contains("pin_"))
+        val text = ConfigCodec.encode(ConfigBundle(custom, pin))
+        assertTrue(text.contains("pin_hash=${pin.hash}"))
+        assertTrue(text.contains("pin_salt=${pin.salt}"))
+        assertTrue(text.contains("pin_iterations=${PinHasher.ITERATIONS}"))
+    }
+
+    @Test fun `encode never writes device state or the knox license`() {
+        val keys = lines(ConfigBundle(custom, pin)).filterNot { it.startsWith("#") }.map { it.substringBefore('=') }
+        listOf("active", "changed_at", "previous_launcher", "knox_license_key", "knox_status", "failed_attempts", "lockout_until", "pin")
+            .forEach { assertFalse("leaked $it", it in keys) }
+    }
+
+    // --- US2: decode ---
+
+    @Test fun `round trip keeps every setting`() {
+        assertEquals(ConfigBundle(custom), ok(ConfigCodec.encode(ConfigBundle(custom))))
+        assertEquals(ConfigBundle(custom, pin), ok(ConfigCodec.encode(ConfigBundle(custom, pin))))
+        assertEquals(ConfigBundle(KioskConfig()), ok(ConfigCodec.encode(ConfigBundle(KioskConfig()))))
+    }
+
+    @Test fun `missing keys take the defaults`() {
+        assertEquals(ConfigBundle(KioskConfig()), ok("format=1"))
+        assertEquals(KioskConfig(statusBar = true), ok("format=1\nstatus_bar=true").config)
+    }
+
+    @Test fun `unknown keys, comments, blank lines and spaces are ignored`() {
+        val b = ok("# hi\n\n  format = 1 \nfuture.setting=42\n mode = MULTI_APP\napps= a.b , c.d ,\n")
+        assertEquals(KioskMode.MULTI_APP, b.config.mode)
+        assertEquals(listOf("a.b", "c.d"), b.config.allowedPackages)
+        assertNull(b.pin)
+    }
+
+    @Test fun `windows line endings are accepted`() {
+        assertEquals(KioskMode.MULTI_APP, ok("format=1\r\nmode=MULTI_APP\r\n").config.mode)
+    }
+
+    // --- US3: rejections ---
+
+    @Test fun `files over 64 KB are too large`() {
+        val big = "format=1\n" + "#".repeat(ConfigCodec.MAX_BYTES)
+        assertEquals(DecodeError.TOO_LARGE, err(big).reason)
+    }
+
+    @Test fun `size is counted in bytes not characters`() {
+        val multiByte = "format=1\n#" + "é".repeat(ConfigCodec.MAX_BYTES / 2)
+        assertEquals(DecodeError.TOO_LARGE, err(multiByte).reason)
+    }
+
+    @Test fun `non bastion files are rejected`() {
+        assertEquals(DecodeError.NOT_BASTION, err("").reason)
+        assertEquals(DecodeError.NOT_BASTION, err("hello world").reason)
+        assertEquals(DecodeError.NOT_BASTION, err("\u0089PNG\r\n\u001a\n").reason)
+        assertEquals(DecodeError.NOT_BASTION, err("mode=SINGLE_APP").reason)
+        assertEquals(DecodeError.NOT_BASTION, err("format=abc").reason)
+        assertEquals(DecodeError.NOT_BASTION, err("format=0").reason)
+    }
+
+    @Test fun `newer formats are rejected`() {
+        assertEquals(DecodeError.NEWER_VERSION, err("format=2").reason)
+    }
+
+    @Test fun `bad values name the key`() {
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "mode"), err("format=1\nmode=KIOSK"))
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "boot_behavior"), err("format=1\nboot_behavior=never"))
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "full_screen"), err("format=1\nfull_screen=yes"))
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "knox.block_power_off"), err("format=1\nknox.block_power_off=1"))
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "apps"), err("format=1\napps=com.ok.app,not a package"))
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "apps"), err("format=1\napps=nodots"))
+    }
+
+    @Test fun `repeated keys are rejected`() {
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "mode"), err("format=1\nmode=MULTI_APP\nmode=SINGLE_APP"))
+    }
+
+    @Test fun `damaged pin fields are rejected`() {
+        val it = "pin_iterations=${PinHasher.ITERATIONS}"
+        listOf(
+            "pin_hash=${pin.hash}",
+            "pin_hash=${pin.hash}\npin_salt=${pin.salt}",
+            "pin_salt=${pin.salt}\n$it",
+            "pin_hash=!!notbase64!!\npin_salt=${pin.salt}\n$it",
+            "pin_hash=${b64(31)}\npin_salt=${pin.salt}\n$it",
+            "pin_hash=${pin.hash}\npin_salt=${b64(8)}\n$it",
+            "pin_hash=${pin.hash}\npin_salt=${pin.salt}\npin_iterations=1000",
+        ).forEach { assertEquals(it, DecodeError.BAD_PIN, err("format=1\n$it").reason) }
+    }
+
+    @Test fun `a real pin hash survives the round trip and still verifies`() {
+        val real = PinHasher.hash("4821")
+        val decoded = ok(ConfigCodec.encode(ConfigBundle(custom, real))).pin!!
+        assertTrue(PinHasher.verify("4821", decoded))
+        assertFalse(PinHasher.verify("0000", decoded))
+    }
+}

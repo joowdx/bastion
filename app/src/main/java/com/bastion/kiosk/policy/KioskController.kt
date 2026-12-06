@@ -31,6 +31,9 @@ class KioskController(
     private val planner = KioskPlanner(self)
     private val mutex = Mutex()
 
+    /** Package let into lock task while the admin uses the file picker (002 research R8). */
+    @Volatile private var filePicker: String? = null
+
     fun isDeviceOwner() = policy.isDeviceOwner()
 
     suspend fun startProblems(config: KioskConfig? = null): List<StartProblem> = buildList {
@@ -63,6 +66,17 @@ class KioskController(
     suspend fun reapply() = mutex.withLock {
         if (!policy.isDeviceOwner()) return@withLock
         applyPlan(store.config(), store.state().active)
+    }
+
+    /**
+     * Lets [pickerPackage] into lock task so the system file picker can open during a kiosk
+     * session; pass null when the picker returns. No effect while kiosk is off.
+     */
+    suspend fun allowFilePicker(pickerPackage: String?) = mutex.withLock {
+        filePicker = pickerPackage?.takeIf { it != self }
+        if (!policy.isDeviceOwner()) return@withLock
+        val state = store.state()
+        if (state.active) applyPlan(store.config(), active = true)
     }
 
     /** Runs the boot decision once per boot (R4); safe to call from several entry points. */
@@ -106,7 +120,7 @@ class KioskController(
         if (!policy.isDeviceOwner()) return
         val knoxReady = knox.isAvailable() &&
             store.knoxLicense.first().status == KnoxStatus.ACTIVE
-        val plan = planner.plan(config, active, knoxReady)
+        val plan = planner.plan(config, active, knoxReady, listOfNotNull(filePicker))
 
         PlanApplier.apply(policy, plan)
 
