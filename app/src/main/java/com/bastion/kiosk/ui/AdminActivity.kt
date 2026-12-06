@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -175,6 +176,10 @@ class AdminActivity : ComponentActivity() {
                             scope.launch {
                                 app.controller.stop()
                                 AdminSession.lock()
+                                // Emptying the lock task allowlist makes Android close every task
+                                // that was locked, this screen included. Open it again.
+                                reopenedAt = SystemClock.elapsedRealtime()
+                                open(applicationContext, unlocked = false)
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -392,6 +397,17 @@ class AdminActivity : ComponentActivity() {
     companion object {
         private const val EXPORT_NAME = "bastion-config.txt"
         private val IMPORT_TYPES = arrayOf("text/plain", "application/octet-stream")
+
+        @Volatile private var reopenedAt = Long.MIN_VALUE
+
+        /**
+         * True just after Stop kiosk reopened this screen. The HOME screen then stays out of the
+         * way instead of opening the previous launcher on top of it.
+         */
+        fun reopenedAfterStop(): Boolean =
+            reopenedAt != Long.MIN_VALUE && SystemClock.elapsedRealtime() - reopenedAt < REOPEN_WINDOW_MS
+
+        private const val REOPEN_WINDOW_MS = 3_000L
 
         /** [unlocked] is trusted because only Bastion's own code can call this. */
         fun open(context: Context, unlocked: Boolean) {

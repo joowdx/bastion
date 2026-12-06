@@ -196,6 +196,10 @@ class KioskHomeActivity : ComponentActivity() {
 
     /** Kiosk off: behave as a pass-through HOME (R4). */
     private fun forwardHome(previous: String?) {
+        if (AdminActivity.reopenedAfterStop()) {
+            finish()
+            return
+        }
         val target = previous?.let { ComponentName.unflattenFromString(it) }
         val intent = if (target != null) {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(target)
