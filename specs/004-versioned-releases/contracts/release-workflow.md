@@ -28,7 +28,7 @@ The workflow runs these steps in order. Any failure stops it and nothing is publ
    by commit SHA.
 3. **Decode keystore**: `BASTION_KEYSTORE_B64` is decoded into `$RUNNER_TEMP/release.jks`. A
    missing secret fails the run.
-4. **Build**: `./gradlew assembleRelease testReleaseUnitTest lintRelease -PbastionVersion=X.Y.Z`
+4. **Build**: `./gradlew assembleRelease testDebugUnitTest lintRelease -PbastionVersion=X.Y.Z`
    - Environment: `BASTION_KEYSTORE_FILE=$RUNNER_TEMP/release.jks`, `BASTION_KEYSTORE_PASSWORD`,
      `BASTION_KEY_ALIAS` and `BASTION_KEY_PASSWORD`.
    - `app/libs/` is empty on the runner, so the APK has no Knox SDK (FR-013).

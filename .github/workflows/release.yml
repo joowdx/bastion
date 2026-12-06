@@ -86,7 +86,7 @@ jobs:
           for v in BASTION_KEYSTORE_PASSWORD BASTION_KEY_ALIAS BASTION_KEY_PASSWORD; do
             if [[ -z "${!v}" ]]; then echo "::error::Secret $v is not set"; exit 1; fi
           done
-          ./gradlew assembleRelease testReleaseUnitTest lintRelease -PbastionVersion="$VERSION"
+          ./gradlew assembleRelease testDebugUnitTest lintRelease -PbastionVersion="$VERSION"
 
       - name: Check the package
         run: |

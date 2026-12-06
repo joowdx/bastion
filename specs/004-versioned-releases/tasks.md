@@ -72,7 +72,7 @@ its `.sha256` and the notes. Bad tags and failing tests publish nothing.
       the previous `v*` tag by `sort -V`);
     - set up JDK 21 and Gradle;
     - decode the keystore into `$RUNNER_TEMP`;
-    - run `assembleRelease testReleaseUnitTest lintRelease -PbastionVersion`;
+    - run `assembleRelease testDebugUnitTest lintRelease -PbastionVersion`;
     - check the APK with `apksigner` and `aapt2`;
     - write `bastion-X.Y.Z.apk` and the `.sha256` file;
     - build `notes.md` from `git log`;

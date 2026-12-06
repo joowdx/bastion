@@ -31,7 +31,7 @@
     - The version must be higher (`sort -V`) than the latest published release.
     - No release with that tag may already exist.
   - **Build**: JDK 21, then
-    `./gradlew assembleRelease testReleaseUnitTest lintRelease -PbastionVersion=…`.
+    `./gradlew assembleRelease testDebugUnitTest lintRelease -PbastionVersion=…`.
   - **Signing**: four repository secrets (R3).
   - **Publish**: only if every step passed.
     - Command: `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file notes.md`.
