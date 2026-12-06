@@ -24,10 +24,12 @@ import com.bastion.kiosk.config.KnoxLicense
 import com.bastion.kiosk.config.KnoxOptions
 import com.bastion.kiosk.knox.KnoxStatus
 
-/** Samsung Knox extras (US5, FR-020–023). Hidden controls stay inert until the license is active. */
+/**
+ * Samsung Knox extras (US5, FR-020–023). Only shown when Knox is available (a Samsung device and
+ * a build with the Knox SDK). Controls stay inert until the license is active.
+ */
 @Composable
 fun KnoxSection(
-    available: Boolean,
     license: KnoxLicense,
     options: KnoxOptions,
     fullScreen: Boolean,
@@ -36,10 +38,6 @@ fun KnoxSection(
 ) {
     Column {
         SectionTitle("Samsung Knox")
-        if (!available) {
-            Text("Not available on this device or build.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            return@Column
-        }
         val status = when (license.status) {
             KnoxStatus.UNAVAILABLE -> "Not available"
             KnoxStatus.NOT_ACTIVATED -> "License not activated"

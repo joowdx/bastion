@@ -27,6 +27,7 @@ data class TransferMessage(val text: String, val isError: Boolean = false)
 /** Export / Import buttons and the import preview dialog (002 US1–US3). */
 @Composable
 fun TransferSection(
+    knox: Boolean,
     message: TransferMessage?,
     preview: ImportPreview?,
     onExport: () -> Unit,
@@ -59,7 +60,7 @@ fun TransferSection(
         AlertDialog(
             onDismissRequest = onCancelImport,
             title = { Text("Import this configuration?") },
-            text = { PreviewBody(preview) },
+            text = { PreviewBody(preview, knox) },
             confirmButton = { TextButton(onClick = onConfirmImport) { Text("Import") } },
             dismissButton = { TextButton(onClick = onCancelImport) { Text("Cancel") } },
         )
@@ -67,7 +68,7 @@ fun TransferSection(
 }
 
 @Composable
-private fun PreviewBody(p: ImportPreview) {
+private fun PreviewBody(p: ImportPreview, knox: Boolean) {
     val c = p.config
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Text("Mode: " + if (c.mode == KioskMode.SINGLE_APP) "Single app" else "Multiple apps")
@@ -75,7 +76,7 @@ private fun PreviewBody(p: ImportPreview) {
         Text("Full screen: ${onOff(c.fullScreen)}, status bar: ${onOff(c.statusBar)}")
         Text("After a reboot: " + bootLabel(c.bootBehavior))
         Text("Hardening on: " + hardeningOn(p).ifEmpty { listOf("none") }.joinToString())
-        Text("Knox options on: " + knoxOn(p).ifEmpty { listOf("none") }.joinToString())
+        if (knox) Text("Knox options on: " + knoxOn(p).ifEmpty { listOf("none") }.joinToString())
         Spacer(Modifier.height(8.dp))
         if (p.replacesPin) {
             Text("The admin PIN will be replaced by the PIN from this file.", color = MaterialTheme.colorScheme.error)

@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 
 /** Mode, apps, display and boot settings (US1–US4). Every change is applied live (FR-015). */
 @Composable
-fun SettingsScreen(config: KioskConfig, onChange: ((KioskConfig) -> KioskConfig) -> Unit) {
+fun SettingsScreen(config: KioskConfig, onChange: ((KioskConfig) -> KioskConfig) -> Unit, knox: Boolean = false) {
     val context = LocalContext.current
     var picking by remember { mutableStateOf(false) }
     val appLabels by produceState("", config.allowedPackages) {
@@ -49,7 +49,7 @@ fun SettingsScreen(config: KioskConfig, onChange: ((KioskConfig) -> KioskConfig)
         SectionTitle("Display")
         SwitchRow(
             "Full screen", config.fullScreen, { v -> onChange { it.copy(fullScreen = v) } },
-            subtitle = "Hides home and recents; on Samsung with Knox also hides the bars for every app",
+            subtitle = "Hides home and recents" + if (knox) "; with Knox also hides the bars for every app" else "",
         )
         SwitchRow(
             "Show status bar", config.statusBar, { v -> onChange { it.copy(statusBar = v) } },

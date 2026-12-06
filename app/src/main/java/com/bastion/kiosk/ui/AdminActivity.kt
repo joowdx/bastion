@@ -167,6 +167,7 @@ class AdminActivity : ComponentActivity() {
             problems.forEach { Text(it.message(), color = MaterialTheme.colorScheme.error) }
 
             TransferSection(
+                knox = app.knox.isAvailable(),
                 message = transferMessage,
                 preview = pendingImport?.second,
                 onExport = { openFilePicker(Intent.ACTION_CREATE_DOCUMENT) { exportLauncher.launch(EXPORT_NAME) } },
@@ -175,9 +176,9 @@ class AdminActivity : ComponentActivity() {
                 onCancelImport = { pendingImport = null },
             )
 
-            SettingsScreen(config, change)
-            KnoxSection(
-                available = app.knox.isAvailable(),
+            SettingsScreen(config, change, knox = app.knox.isAvailable())
+            // Only on Samsung devices with a build that includes the Knox SDK.
+            if (app.knox.isAvailable()) KnoxSection(
                 license = knox,
                 options = config.knox,
                 fullScreen = config.fullScreen,

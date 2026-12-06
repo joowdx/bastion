@@ -145,7 +145,7 @@ keys can also be picked up through Knox as an extra exit path.
 Android device without it.
 
 **Independent Test**: on a Samsung device with a valid key, enable each Knox control and check
-it; on a non-Samsung device, confirm the Knox section explains it is unavailable and nothing
+it; on a non-Samsung device or a build without the Knox SDK, confirm the Knox section and every Knox mention are hidden and nothing
 else changes.
 
 **Acceptance Scenarios**:

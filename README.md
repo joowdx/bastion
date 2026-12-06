@@ -4,8 +4,9 @@ Bastion turns an Android phone or tablet (Android 9+) into a kiosk. As device ow
 device to one app or to a set of apps, controls the status bar and full screen, applies optional
 hardening (block safe boot, factory reset, installs, camera, volume, USB transfer, Wi-Fi and
 Bluetooth changes, keep screen on), and decides at every boot whether to come back as a kiosk.
-On Samsung devices with a Knox license it also hides the system bars for any app and blocks
-power-off, split screen and edge panels.
+On Samsung devices, in a build with the Knox SDK and with a Knox license, it also hides the
+system bars for any app and blocks power-off, split screen and edge panels. Settings can be
+exported to a file and imported on another device.
 
 Bastion is fully offline: no INTERNET permission, no account, no cloud.
 
@@ -23,8 +24,8 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 
 The Knox SDK cannot be downloaded from Maven. Get `knoxsdk.jar` from the Samsung Knox developer
 portal and place it at `app/libs/knoxsdk.jar` (gitignored). Gradle then compiles
-`app/src/knox/java`; without the jar it compiles `app/src/noknox/java` and Knox features show as
-unavailable. You also need a free KPE Premium license key from the Knox Admin Portal.
+`app/src/knox/java`; without the jar it compiles `app/src/noknox/java`. Knox settings are hidden
+in builds without the jar and on non-Samsung devices. You also need a free KPE Premium license key from the Knox Admin Portal.
 
 ## Provision
 
@@ -37,7 +38,7 @@ adb shell dpm set-device-owner com.bastion.kiosk/.admin.BastionAdminReceiver
 adb shell pm grant com.bastion.kiosk android.permission.DUMP
 ```
 
-The second command lets Bastion read the kiosk app's exit records (Android 11+), so closing it
+The last command lets Bastion read the kiosk app's exit records (Android 11+), so closing it
 with Back is not mistaken for a crash. "Set up without a computer" runs it for you.
 
 ### Set up without a computer (Android 11+)
@@ -58,6 +59,13 @@ and no accounts on the device (remove them first; add them back afterwards).
 
 Then open Bastion, set an admin PIN, turn on "Bastion exit key combo" in Accessibility settings
 (required for single-app mode), choose the app(s) and tap "Start kiosk".
+
+## Copy settings to another device
+
+Admin screen → "Export configuration" saves a plain-text file (`bastion-config.txt`) with every
+setting and the hashed admin PIN; the Knox license key is never written. On the other device,
+"Import configuration" shows a summary first (including apps that are not installed there) and
+changes nothing until you confirm. Keep the file private: it carries the PIN hash.
 
 ## Leaving kiosk mode
 
