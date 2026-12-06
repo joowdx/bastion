@@ -79,6 +79,16 @@ class KioskController(
         if (state.active) applyPlan(store.config(), active = true)
     }
 
+    /**
+     * After Bastion itself is updated: Android ended lock task with the old process, so re-apply
+     * the plan and report whether the kiosk screen should come back. True only if kiosk was on.
+     */
+    suspend fun resumeAfterUpdate(): Boolean {
+        if (!policy.isDeviceOwner() || !store.state().active) return false
+        reapply()
+        return true
+    }
+
     /** Runs the boot decision once per boot (R4); safe to call from several entry points. */
     suspend fun handleBootIfNeeded(): BootAction? {
         val bootCount = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)

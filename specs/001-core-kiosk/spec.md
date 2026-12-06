@@ -222,6 +222,8 @@ else changes.
   "Restore previous state" uses the last state before power was lost.
 - **FR-012**: On boot, Bastion MUST apply the boot behavior before the user can reach any other
   app.
+- **FR-012a**: When Bastion itself is updated while kiosk mode is on, it MUST return to kiosk
+  mode without anyone pressing HOME.
 - **FR-013**: Admins MUST be able to turn full screen on or off for kiosk mode.
 - **FR-014**: Admins MUST be able to turn the status bar on or off for kiosk mode. When on, it
   shows information only and cannot be expanded.
