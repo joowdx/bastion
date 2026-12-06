@@ -1,0 +1,62 @@
+package com.bastion.kiosk.policy
+
+import com.bastion.kiosk.config.BootBehavior
+import com.bastion.kiosk.config.Hardening
+import com.bastion.kiosk.config.KioskConfig
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlanApplierTest {
+    private val self = "com.bastion.kiosk"
+    private val planner = KioskPlanner(self)
+    private val allOn = KioskConfig(
+        allowedPackages = listOf("com.example.app"),
+        hardening = Hardening(
+            blockSafeBoot = true, blockFactoryReset = true, keepScreenOn = true, lockVolume = true,
+            blockUsbTransfer = true, blockAppInstalls = true, disableCamera = true,
+            blockWifiBluetoothChanges = true,
+        ),
+    )
+
+    @Test fun allowlistIsSetFirst() {
+        val fake = FakeKioskPolicy()
+        PlanApplier.apply(fake, planner.plan(allOn, active = true))
+        assertEquals("packages", fake.calls.first())
+    }
+
+    @Test fun startThenStopLeavesOnlySafeBoot() {
+        val fake = FakeKioskPolicy()
+        PlanApplier.apply(fake, planner.plan(allOn, active = true))
+        assertEquals(listOf(self, "com.example.app"), fake.allowlist)
+        assertTrue(fake.camera)
+        assertTrue(fake.home)
+
+        PlanApplier.apply(fake, planner.plan(allOn, active = false))
+        assertEquals(emptyList<String>(), fake.allowlist)
+        assertEquals(setOf(Restriction.SAFE_BOOT), fake.restrictions)
+        assertFalse(fake.camera)
+        assertFalse(fake.statusBar)
+        assertFalse(fake.stayOn)
+        assertFalse(fake.home)
+    }
+
+    @Test fun applyingTwiceIsIdempotent() {
+        val a = FakeKioskPolicy()
+        val b = FakeKioskPolicy()
+        val plan = planner.plan(allOn, active = true)
+        PlanApplier.apply(a, plan)
+        PlanApplier.apply(b, plan)
+        PlanApplier.apply(b, plan)
+        assertEquals(a.restrictions, b.restrictions)
+        assertEquals(a.allowlist, b.allowlist)
+        assertEquals(a.features, b.features)
+    }
+
+    @Test fun alwaysKioskKeepsBastionHomeWhenOff() {
+        val fake = FakeKioskPolicy()
+        PlanApplier.apply(fake, planner.plan(allOn.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), active = false))
+        assertTrue(fake.home)
+    }
+}

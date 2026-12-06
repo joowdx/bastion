@@ -1,0 +1,76 @@
+package com.bastion.kiosk.policy
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.provider.Settings
+import android.util.Log
+import com.bastion.kiosk.admin.BastionAdminReceiver
+import com.bastion.kiosk.ui.KioskHomeActivity
+
+/** [KioskPolicy] backed by DevicePolicyManager (research R2, R3, R7). */
+class DpmKioskPolicy(private val context: Context) : KioskPolicy {
+    private val dpm = context.getSystemService(DevicePolicyManager::class.java)
+    private val admin = BastionAdminReceiver.component(context)
+    private val home = ComponentName(context, KioskHomeActivity::class.java)
+
+    override fun isDeviceOwner(): Boolean = dpm.isDeviceOwnerApp(context.packageName)
+
+    override fun setLockTaskPackages(packages: List<String>) = guard("lockTaskPackages") {
+        dpm.setLockTaskPackages(admin, packages.toTypedArray())
+    }
+
+    override fun setLockTaskFeatures(flags: Int) = guard("lockTaskFeatures") {
+        dpm.setLockTaskFeatures(admin, flags)
+    }
+
+    override fun setStatusBarDisabled(disabled: Boolean): Boolean =
+        runCatching { dpm.setStatusBarDisabled(admin, disabled) }
+            .onFailure { Log.w(TAG, "statusBar", it) }
+            .getOrDefault(false)
+
+    override fun setUserRestriction(key: String, enabled: Boolean) = guard("restriction $key") {
+        if (enabled) dpm.addUserRestriction(admin, key) else dpm.clearUserRestriction(admin, key)
+    }
+
+    override fun setCameraDisabled(disabled: Boolean) = guard("camera") {
+        dpm.setCameraDisabled(admin, disabled)
+    }
+
+    override fun setStayOnWhilePluggedIn(enabled: Boolean) = guard("stayOn") {
+        val value = if (enabled) {
+            BatteryManager.BATTERY_PLUGGED_AC or BatteryManager.BATTERY_PLUGGED_USB or
+                BatteryManager.BATTERY_PLUGGED_WIRELESS
+        } else {
+            0
+        }
+        dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, value.toString())
+    }
+
+    override fun setPersistentHome(enabled: Boolean) = guard("home") {
+        dpm.clearPackagePersistentPreferredActivities(admin, context.packageName)
+        if (enabled) {
+            val filter = IntentFilter(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addCategory(Intent.CATEGORY_DEFAULT)
+            }
+            dpm.addPersistentPreferredActivity(admin, filter, home)
+        }
+    }
+
+    /** One failed call is logged and never stops the rest (contracts/kiosk-policy.md). */
+    private inline fun guard(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "policy call failed: $what", e)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "policy call failed: $what", e)
+        }
+    }
+
+    private companion object { const val TAG = "Bastion.Dpm" }
+}

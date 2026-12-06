@@ -1,0 +1,11 @@
+.gradle/
+build/
+/local.properties
+.idea/
+*.iml
+.DS_Store
+.kotlin/
+captures/
+# Samsung Knox SDK: licensed download, never committed
+app/libs/*.jar
+app/libs/*.aar

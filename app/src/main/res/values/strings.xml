@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bastion</string>
+    <string name="combo_service_label">Bastion exit key combo</string>
+    <string name="combo_service_description">Watches only the volume keys. Holding Volume up and Volume down together for 3 seconds opens the Bastion admin PIN. Bastion does not read screen content.</string>
+</resources>

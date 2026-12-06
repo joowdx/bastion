@@ -1,0 +1,119 @@
+package com.bastion.kiosk.policy
+
+import com.bastion.kiosk.config.BootBehavior
+import com.bastion.kiosk.config.KioskConfig
+
+/**
+ * Turns a config and an on/off state into a [PolicyPlan] (research R2, R3, R4, R7).
+ * Pure: no Android calls, so every rule here is unit-tested.
+ */
+class KioskPlanner(private val selfPackage: String) {
+
+    fun plan(config: KioskConfig, active: Boolean, knoxReady: Boolean = false): PolicyPlan {
+        val managed = managedRestrictions(config)
+        val always = alwaysRestrictions(config)
+        val bastionIsHome = active || config.bootBehavior == BootBehavior.ALWAYS_KIOSK
+
+        if (!active) {
+            return PolicyPlan(
+                lockTaskPackages = emptyList(),
+                lockTaskFeatures = LockTaskFeature.NONE,
+                statusBarDisabled = false,
+                restrictionsOn = always,
+                restrictionsOff = ALL_MANAGED - always,
+                cameraDisabled = false,
+                stayOnWhilePluggedIn = false,
+                bastionIsHome = bastionIsHome,
+                knox = KnoxPlan(),
+            )
+        }
+
+        val on = managed + always
+        return PolicyPlan(
+            lockTaskPackages = listOf(selfPackage) + config.cleanPackages(selfPackage),
+            lockTaskFeatures = features(config),
+            statusBarDisabled = true,
+            restrictionsOn = on,
+            restrictionsOff = ALL_MANAGED - on,
+            cameraDisabled = config.hardening.disableCamera,
+            stayOnWhilePluggedIn = config.hardening.keepScreenOn,
+            bastionIsHome = true,
+            knox = if (knoxReady) {
+                KnoxPlan(
+                    hideSystemBars = config.fullScreen && config.knox.hideSystemBars,
+                    blockMultiWindow = config.knox.blockMultiWindow,
+                    blockEdgeAndTaskManager = config.knox.blockEdgeAndTaskManager,
+                    blockPowerOff = config.knox.blockPowerOff,
+                )
+            } else {
+                KnoxPlan()
+            },
+        )
+    }
+
+    private fun features(config: KioskConfig): Int {
+        // Home and overview stay off in every kiosk config so users cannot leave the task.
+        // Global actions (power menu) stay off; the power key still turns the screen off.
+        var flags = LockTaskFeature.NONE
+        if (config.effectiveStatusBar) flags = flags or LockTaskFeature.SYSTEM_INFO
+        return flags
+    }
+
+    private fun managedRestrictions(config: KioskConfig): Set<String> = buildSet {
+        val h = config.hardening
+        if (h.blockFactoryReset) add(Restriction.FACTORY_RESET)
+        if (h.lockVolume) add(Restriction.ADJUST_VOLUME)
+        if (h.blockUsbTransfer) add(Restriction.USB_FILE_TRANSFER)
+        if (h.blockAppInstalls) {
+            add(Restriction.INSTALL_APPS)
+            add(Restriction.UNINSTALL_APPS)
+            add(Restriction.INSTALL_UNKNOWN_SOURCES)
+        }
+        if (h.blockWifiBluetoothChanges) {
+            add(Restriction.CONFIG_WIFI)
+            add(Restriction.CONFIG_BLUETOOTH)
+        }
+    }
+
+    /** Applied whether or not kiosk runs, while Bastion is device owner (FR-016b). */
+    private fun alwaysRestrictions(config: KioskConfig): Set<String> =
+        if (config.hardening.blockSafeBoot) setOf(Restriction.SAFE_BOOT) else emptySet()
+
+    companion object {
+        val ALL_MANAGED: Set<String> = setOf(
+            Restriction.SAFE_BOOT,
+            Restriction.FACTORY_RESET,
+            Restriction.ADJUST_VOLUME,
+            Restriction.USB_FILE_TRANSFER,
+            Restriction.INSTALL_APPS,
+            Restriction.UNINSTALL_APPS,
+            Restriction.INSTALL_UNKNOWN_SOURCES,
+            Restriction.CONFIG_WIFI,
+            Restriction.CONFIG_BLUETOOTH,
+        )
+    }
+}
+
+/** Mirrors DevicePolicyManager.LOCK_TASK_FEATURE_* so the planner stays free of Android classes. */
+object LockTaskFeature {
+    const val NONE = 0
+    const val SYSTEM_INFO = 1
+    const val NOTIFICATIONS = 2
+    const val HOME = 4
+    const val OVERVIEW = 8
+    const val GLOBAL_ACTIONS = 16
+    const val KEYGUARD = 32
+}
+
+/** Mirrors android.os.UserManager.DISALLOW_* string values. */
+object Restriction {
+    const val SAFE_BOOT = "no_safe_boot"
+    const val FACTORY_RESET = "no_factory_reset"
+    const val ADJUST_VOLUME = "no_adjust_volume"
+    const val USB_FILE_TRANSFER = "no_usb_file_transfer"
+    const val INSTALL_APPS = "no_install_apps"
+    const val UNINSTALL_APPS = "no_uninstall_apps"
+    const val INSTALL_UNKNOWN_SOURCES = "no_install_unknown_sources"
+    const val CONFIG_WIFI = "no_config_wifi"
+    const val CONFIG_BLUETOOTH = "no_config_bluetooth"
+}

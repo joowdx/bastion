@@ -1,0 +1,195 @@
+package com.bastion.kiosk.config
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.bastion.kiosk.auth.PinGate
+import com.bastion.kiosk.auth.PinHasher
+import com.bastion.kiosk.knox.KnoxStatus
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "bastion")
+
+/** All Bastion data in one Preferences DataStore (data-model.md). */
+class KioskConfigStore(private val context: Context) {
+    private val ds get() = context.dataStore
+
+    val config: Flow<KioskConfig> = ds.data.map { it.toConfig() }
+    val state: Flow<KioskState> = ds.data.map { it.toState() }
+    val knoxLicense: Flow<KnoxLicense> = ds.data.map { it.toKnox() }
+    val hasPin: Flow<Boolean> = ds.data.map { it[K.PIN_HASH] != null }
+
+    suspend fun config(): KioskConfig = config.first()
+    suspend fun state(): KioskState = state.first()
+
+    suspend fun updateConfig(transform: (KioskConfig) -> KioskConfig) {
+        ds.edit { p -> p.putConfig(transform(p.toConfig())) }
+    }
+
+    /** Awaited before any policy change so "restore previous" sees the last state (FR-011). */
+    suspend fun setActive(active: Boolean, now: Long = System.currentTimeMillis()) {
+        ds.edit {
+            it[K.ACTIVE] = active
+            it[K.CHANGED_AT] = now
+        }
+    }
+
+    suspend fun setPreviousLauncher(component: String?) {
+        ds.edit { if (component == null) it.remove(K.PREV_LAUNCHER) else it[K.PREV_LAUNCHER] = component }
+    }
+
+    suspend fun handledBootCount(): Int = ds.data.first()[K.HANDLED_BOOT] ?: -1
+    suspend fun setHandledBootCount(count: Int) { ds.edit { it[K.HANDLED_BOOT] = count } }
+
+    // --- Admin credential (data-model.md AdminCredential) ---
+
+    suspend fun setPin(pin: String) {
+        require(PinGate.isValidPin(pin))
+        val h = PinHasher.hash(pin)
+        ds.edit {
+            it[K.PIN_HASH] = h.hash
+            it[K.PIN_SALT] = h.salt
+            it[K.FAILED] = 0
+            it[K.LOCKOUT_UNTIL] = 0L
+        }
+    }
+
+    suspend fun clearPin() {
+        ds.edit {
+            it.remove(K.PIN_HASH); it.remove(K.PIN_SALT)
+            it[K.FAILED] = 0; it[K.LOCKOUT_UNTIL] = 0L
+        }
+    }
+
+    suspend fun pinHash(): PinHasher.Hashed? {
+        val p = ds.data.first()
+        val hash = p[K.PIN_HASH] ?: return null
+        val salt = p[K.PIN_SALT] ?: return null
+        return PinHasher.Hashed(hash, salt)
+    }
+
+    suspend fun attempts(): PinGate.Attempts {
+        val p = ds.data.first()
+        return PinGate.Attempts(p[K.FAILED] ?: 0, p[K.LOCKOUT_UNTIL] ?: 0L)
+    }
+
+    suspend fun setAttempts(a: PinGate.Attempts) {
+        ds.edit { it[K.FAILED] = a.failed; it[K.LOCKOUT_UNTIL] = a.lockoutUntil }
+    }
+
+    // --- Knox license (data-model.md KnoxLicense) ---
+
+    suspend fun setKnoxLicense(key: String?, status: KnoxStatus, error: String? = null) {
+        ds.edit {
+            if (key != null) it[K.KNOX_KEY] = key
+            it[K.KNOX_STATUS] = status.name
+            if (error == null) it.remove(K.KNOX_ERROR) else it[K.KNOX_ERROR] = error
+        }
+    }
+
+    private fun Preferences.toConfig() = KioskConfig(
+        mode = enumOr(this[K.MODE], KioskMode.SINGLE_APP),
+        allowedPackages = this[K.APPS]?.split('\n')?.filter { it.isNotBlank() } ?: emptyList(),
+        fullScreen = this[K.FULL_SCREEN] ?: true,
+        statusBar = this[K.STATUS_BAR] ?: false,
+        bootBehavior = enumOr(this[K.BOOT], BootBehavior.RESTORE_PREVIOUS),
+        hardening = Hardening(
+            blockSafeBoot = this[K.H_SAFE_BOOT] ?: true,
+            blockFactoryReset = this[K.H_FACTORY_RESET] ?: true,
+            keepScreenOn = this[K.H_SCREEN_ON] ?: true,
+            lockVolume = this[K.H_VOLUME] ?: false,
+            blockUsbTransfer = this[K.H_USB] ?: false,
+            blockAppInstalls = this[K.H_INSTALLS] ?: false,
+            disableCamera = this[K.H_CAMERA] ?: false,
+            blockWifiBluetoothChanges = this[K.H_WIFI_BT] ?: false,
+        ),
+        knox = KnoxOptions(
+            hideSystemBars = this[K.X_BARS] ?: true,
+            blockMultiWindow = this[K.X_MULTI] ?: true,
+            blockEdgeAndTaskManager = this[K.X_EDGE] ?: true,
+            blockPowerOff = this[K.X_POWER] ?: false,
+        ),
+    )
+
+    private fun androidx.datastore.preferences.core.MutablePreferences.putConfig(c: KioskConfig) {
+        this[K.MODE] = c.mode.name
+        this[K.APPS] = c.allowedPackages.joinToString("\n")
+        this[K.FULL_SCREEN] = c.fullScreen
+        this[K.STATUS_BAR] = c.statusBar
+        this[K.BOOT] = c.bootBehavior.name
+        with(c.hardening) {
+            this@putConfig[K.H_SAFE_BOOT] = blockSafeBoot
+            this@putConfig[K.H_FACTORY_RESET] = blockFactoryReset
+            this@putConfig[K.H_SCREEN_ON] = keepScreenOn
+            this@putConfig[K.H_VOLUME] = lockVolume
+            this@putConfig[K.H_USB] = blockUsbTransfer
+            this@putConfig[K.H_INSTALLS] = blockAppInstalls
+            this@putConfig[K.H_CAMERA] = disableCamera
+            this@putConfig[K.H_WIFI_BT] = blockWifiBluetoothChanges
+        }
+        with(c.knox) {
+            this@putConfig[K.X_BARS] = hideSystemBars
+            this@putConfig[K.X_MULTI] = blockMultiWindow
+            this@putConfig[K.X_EDGE] = blockEdgeAndTaskManager
+            this@putConfig[K.X_POWER] = blockPowerOff
+        }
+    }
+
+    private fun Preferences.toState() = KioskState(
+        active = this[K.ACTIVE] ?: false,
+        changedAt = this[K.CHANGED_AT] ?: 0L,
+        previousLauncher = this[K.PREV_LAUNCHER],
+    )
+
+    private fun Preferences.toKnox() = KnoxLicense(
+        hasKey = this[K.KNOX_KEY] != null,
+        status = enumOr(this[K.KNOX_STATUS], KnoxStatus.NOT_ACTIVATED),
+        lastError = this[K.KNOX_ERROR],
+    )
+
+    suspend fun knoxKey(): String? = ds.data.first()[K.KNOX_KEY]
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
+
+    private object K {
+        val MODE = stringPreferencesKey("mode")
+        val APPS = stringPreferencesKey("allowed_packages")
+        val FULL_SCREEN = booleanPreferencesKey("full_screen")
+        val STATUS_BAR = booleanPreferencesKey("status_bar")
+        val BOOT = stringPreferencesKey("boot_behavior")
+        val H_SAFE_BOOT = booleanPreferencesKey("h_safe_boot")
+        val H_FACTORY_RESET = booleanPreferencesKey("h_factory_reset")
+        val H_SCREEN_ON = booleanPreferencesKey("h_keep_screen_on")
+        val H_VOLUME = booleanPreferencesKey("h_lock_volume")
+        val H_USB = booleanPreferencesKey("h_usb_transfer")
+        val H_INSTALLS = booleanPreferencesKey("h_app_installs")
+        val H_CAMERA = booleanPreferencesKey("h_camera")
+        val H_WIFI_BT = booleanPreferencesKey("h_wifi_bt")
+        val X_BARS = booleanPreferencesKey("knox_hide_bars")
+        val X_MULTI = booleanPreferencesKey("knox_multi_window")
+        val X_EDGE = booleanPreferencesKey("knox_edge_task")
+        val X_POWER = booleanPreferencesKey("knox_power_off")
+        val ACTIVE = booleanPreferencesKey("active")
+        val CHANGED_AT = longPreferencesKey("changed_at")
+        val PREV_LAUNCHER = stringPreferencesKey("previous_launcher")
+        val HANDLED_BOOT = intPreferencesKey("handled_boot_count")
+        val PIN_HASH = stringPreferencesKey("pin_hash")
+        val PIN_SALT = stringPreferencesKey("pin_salt")
+        val FAILED = intPreferencesKey("failed_attempts")
+        val LOCKOUT_UNTIL = longPreferencesKey("lockout_until")
+        val KNOX_KEY = stringPreferencesKey("knox_license_key")
+        val KNOX_STATUS = stringPreferencesKey("knox_status")
+        val KNOX_ERROR = stringPreferencesKey("knox_error")
+    }
+}
+
+data class KnoxLicense(val hasKey: Boolean, val status: KnoxStatus, val lastError: String?)

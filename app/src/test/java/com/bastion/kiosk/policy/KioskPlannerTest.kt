@@ -1,0 +1,131 @@
+package com.bastion.kiosk.policy
+
+import android.app.admin.DevicePolicyManager
+import android.os.UserManager
+import com.bastion.kiosk.config.BootBehavior
+import com.bastion.kiosk.config.Hardening
+import com.bastion.kiosk.config.KioskConfig
+import com.bastion.kiosk.config.KioskMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KioskPlannerTest {
+    private val self = "com.bastion.kiosk"
+    private val planner = KioskPlanner(self)
+    private val single = KioskConfig(mode = KioskMode.SINGLE_APP, allowedPackages = listOf("com.shop.pos"))
+
+    @Test fun `constants mirror the platform values`() {
+        assertEquals(DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO, LockTaskFeature.SYSTEM_INFO)
+        assertEquals(DevicePolicyManager.LOCK_TASK_FEATURE_HOME, LockTaskFeature.HOME)
+        assertEquals(DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW, LockTaskFeature.OVERVIEW)
+        assertEquals(DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS, LockTaskFeature.GLOBAL_ACTIONS)
+        assertEquals(UserManager.DISALLOW_SAFE_BOOT, Restriction.SAFE_BOOT)
+        assertEquals(UserManager.DISALLOW_FACTORY_RESET, Restriction.FACTORY_RESET)
+        assertEquals(UserManager.DISALLOW_ADJUST_VOLUME, Restriction.ADJUST_VOLUME)
+        assertEquals(UserManager.DISALLOW_USB_FILE_TRANSFER, Restriction.USB_FILE_TRANSFER)
+        assertEquals(UserManager.DISALLOW_INSTALL_APPS, Restriction.INSTALL_APPS)
+        assertEquals(UserManager.DISALLOW_UNINSTALL_APPS, Restriction.UNINSTALL_APPS)
+        assertEquals(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, Restriction.INSTALL_UNKNOWN_SOURCES)
+        assertEquals(UserManager.DISALLOW_CONFIG_WIFI, Restriction.CONFIG_WIFI)
+        assertEquals(UserManager.DISALLOW_CONFIG_BLUETOOTH, Restriction.CONFIG_BLUETOOTH)
+    }
+
+    @Test fun `single app plan allows only bastion and the pinned app`() {
+        val plan = planner.plan(single, active = true)
+        assertEquals(listOf(self, "com.shop.pos"), plan.lockTaskPackages)
+        assertTrue(plan.statusBarDisabled)
+        assertTrue(plan.bastionIsHome)
+    }
+
+    @Test fun `bastion and duplicates are never added twice`() {
+        val cfg = single.copy(allowedPackages = listOf(self, "a", "a", " "))
+        assertEquals(listOf(self, "a"), planner.plan(cfg, active = true).lockTaskPackages)
+    }
+
+    @Test fun `multi app plan keeps admin order`() {
+        val cfg = KioskConfig(mode = KioskMode.MULTI_APP, allowedPackages = listOf("c", "a", "b"))
+        assertEquals(listOf(self, "c", "a", "b"), planner.plan(cfg, active = true).lockTaskPackages)
+    }
+
+    @Test fun `home overview and power menu are never enabled`() {
+        for (fs in listOf(true, false)) for (sb in listOf(true, false)) {
+            val f = planner.plan(single.copy(fullScreen = fs, statusBar = sb), active = true).lockTaskFeatures
+            assertEquals(0, f and (LockTaskFeature.HOME or LockTaskFeature.OVERVIEW or LockTaskFeature.GLOBAL_ACTIONS))
+        }
+    }
+
+    @Test fun `status bar info only when full screen is off and status bar is on`() {
+        fun info(fs: Boolean, sb: Boolean) =
+            planner.plan(single.copy(fullScreen = fs, statusBar = sb), true).lockTaskFeatures and LockTaskFeature.SYSTEM_INFO != 0
+        assertTrue(info(fs = false, sb = true))
+        assertFalse(info(fs = false, sb = false))
+        assertFalse(info(fs = true, sb = true))
+        assertFalse(info(fs = true, sb = false))
+    }
+
+    @Test fun `every hardening toggle maps to its restriction`() {
+        val all = Hardening(
+            blockSafeBoot = true, blockFactoryReset = true, keepScreenOn = true, lockVolume = true,
+            blockUsbTransfer = true, blockAppInstalls = true, disableCamera = true,
+            blockWifiBluetoothChanges = true,
+        )
+        val plan = planner.plan(single.copy(hardening = all), active = true)
+        assertEquals(KioskPlanner.ALL_MANAGED, plan.restrictionsOn)
+        assertTrue(plan.restrictionsOff.isEmpty())
+        assertTrue(plan.cameraDisabled)
+        assertTrue(plan.stayOnWhilePluggedIn)
+    }
+
+    @Test fun `hardening off sets nothing and clears everything`() {
+        val none = Hardening(
+            blockSafeBoot = false, blockFactoryReset = false, keepScreenOn = false, lockVolume = false,
+            blockUsbTransfer = false, blockAppInstalls = false, disableCamera = false,
+            blockWifiBluetoothChanges = false,
+        )
+        val plan = planner.plan(single.copy(hardening = none), active = true)
+        assertTrue(plan.restrictionsOn.isEmpty())
+        assertEquals(KioskPlanner.ALL_MANAGED, plan.restrictionsOff)
+        assertFalse(plan.cameraDisabled)
+        assertFalse(plan.stayOnWhilePluggedIn)
+    }
+
+    @Test fun `stopping lifts every kiosk-only restriction but keeps safe boot blocked`() {
+        val all = Hardening(lockVolume = true, blockUsbTransfer = true, blockAppInstalls = true,
+            disableCamera = true, blockWifiBluetoothChanges = true)
+        val plan = planner.plan(single.copy(hardening = all), active = false)
+        assertEquals(setOf(Restriction.SAFE_BOOT), plan.restrictionsOn)
+        assertEquals(KioskPlanner.ALL_MANAGED - Restriction.SAFE_BOOT, plan.restrictionsOff)
+        assertTrue(plan.lockTaskPackages.isEmpty())
+        assertFalse(plan.statusBarDisabled)
+        assertFalse(plan.cameraDisabled)
+        assertFalse(plan.stayOnWhilePluggedIn)
+        assertEquals(KnoxPlan(), plan.knox)
+    }
+
+    @Test fun `on and off sets never overlap`() {
+        for (active in listOf(true, false)) {
+            val plan = planner.plan(single, active)
+            assertTrue((plan.restrictionsOn intersect plan.restrictionsOff).isEmpty())
+            assertEquals(KioskPlanner.ALL_MANAGED, plan.restrictionsOn + plan.restrictionsOff)
+        }
+    }
+
+    @Test fun `bastion stays home while off only for always-kiosk boot`() {
+        assertTrue(planner.plan(single.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), false).bastionIsHome)
+        assertFalse(planner.plan(single.copy(bootBehavior = BootBehavior.RESTORE_PREVIOUS), false).bastionIsHome)
+        assertFalse(planner.plan(single.copy(bootBehavior = BootBehavior.OFF), false).bastionIsHome)
+    }
+
+    @Test fun `knox plan is empty unless knox is ready`() {
+        assertEquals(KnoxPlan(), planner.plan(single, active = true, knoxReady = false).knox)
+        val k = planner.plan(single, active = true, knoxReady = true).knox
+        assertTrue(k.hideSystemBars)
+        assertTrue(k.blockMultiWindow)
+    }
+
+    @Test fun `knox hides bars only in full screen`() {
+        assertFalse(planner.plan(single.copy(fullScreen = false), true, knoxReady = true).knox.hideSystemBars)
+    }
+}

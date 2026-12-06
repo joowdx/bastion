@@ -1,0 +1,73 @@
+package com.bastion.kiosk.exit
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+import com.bastion.kiosk.ui.PinActivity
+import android.content.Intent
+import com.bastion.kiosk.BastionApp
+import com.bastion.kiosk.config.KioskMode
+import com.bastion.kiosk.ui.KioskHomeActivity
+import kotlinx.coroutines.launch
+
+/**
+ * Reads hardware keys only to detect the admin exit combo (constitution I exception, R5).
+ * Never consumes a key and never reads window content.
+ */
+class ComboKeyService : AccessibilityService() {
+    private val detector = ComboDetector()
+    private val handler = Handler(Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            if (detector.check(SystemClock.uptimeMillis())) openPin()
+            if (detector.isHolding) handler.postDelayed(this, 100)
+        }
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val key = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> ComboDetector.Key.VOLUME_UP
+            KeyEvent.KEYCODE_VOLUME_DOWN -> ComboDetector.Key.VOLUME_DOWN
+            else -> return false
+        }
+        val pressed = event.action == KeyEvent.ACTION_DOWN
+        if (detector.onKey(key, pressed, event.eventTime)) openPin()
+        handler.removeCallbacks(poll)
+        if (detector.isHolding) handler.postDelayed(poll, 100)
+        return false
+    }
+
+    private fun openPin() = PinActivity.open(this)
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onInterrupt() = Unit
+
+    /** FR-008b: the combo is gone, so bring Bastion's fallback (with the corner gesture) forward. */
+    override fun onUnbind(intent: Intent?): Boolean {
+        handler.removeCallbacks(poll)
+        val app = BastionApp.from(this)
+        app.scope.launch {
+            val config = app.store.config()
+            if (app.store.state().active && config.mode == KioskMode.SINGLE_APP) {
+                KioskHomeActivity.open(this@ComboKeyService, comboLost = true)
+            }
+        }
+        return super.onUnbind(intent)
+    }
+
+    companion object {
+        fun isEnabled(context: Context): Boolean {
+            val me = ComponentName(context, ComboKeyService::class.java)
+            val enabled = Settings.Secure.getString(
+                context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ) ?: return false
+            return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+        }
+    }
+}

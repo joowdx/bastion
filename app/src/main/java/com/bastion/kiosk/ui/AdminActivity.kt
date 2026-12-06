@@ -1,0 +1,186 @@
+package com.bastion.kiosk.ui
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import com.bastion.kiosk.BastionApp
+import com.bastion.kiosk.auth.AdminSession
+import com.bastion.kiosk.config.KioskConfig
+import com.bastion.kiosk.config.KioskMode
+import com.bastion.kiosk.config.KioskState
+import com.bastion.kiosk.config.KnoxLicense
+import com.bastion.kiosk.exit.ComboKeyService
+import com.bastion.kiosk.knox.KnoxStatus
+import com.bastion.kiosk.policy.StartProblem
+import com.bastion.kiosk.ui.settings.KnoxSection
+import com.bastion.kiosk.ui.settings.SettingsScreen
+import com.bastion.kiosk.ui.setup.NotDeviceOwnerCard
+import com.bastion.kiosk.ui.setup.SetupChecklist
+import com.bastion.kiosk.ui.theme.BastionTheme
+import kotlinx.coroutines.launch
+
+/** Admin screen: status, setup, start/stop and settings. Behind the PIN while kiosk runs (FR-017). */
+class AdminActivity : ComponentActivity() {
+    private val app by lazy { BastionApp.from(this) }
+    private var comboOn by mutableStateOf(false)
+    private var deviceOwner by mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        lifecycleScope.launch { app.controller.rememberPreviousLauncher() }
+        setContent {
+            BastionTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    val config by app.store.config.collectAsState(initial = null)
+                    val state by app.store.state.collectAsState(initial = null)
+                    val hasPin by app.store.hasPin.collectAsState(initial = false)
+                    val knox by app.store.knoxLicense.collectAsState(initial = null)
+                    val c = config
+                    val s = state
+                    val k = knox
+                    if (c != null && s != null && k != null) {
+                        AdminContent(c, s, hasPin, k)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        comboOn = ComboKeyService.isEnabled(this)
+        deviceOwner = app.controller.isDeviceOwner()
+        lifecycleScope.launch {
+            if (app.store.state().active && !AdminSession.isUnlocked()) {
+                PinActivity.open(this@AdminActivity)
+                finish()
+            }
+        }
+    }
+
+    @Composable
+    private fun AdminContent(config: KioskConfig, state: KioskState, hasPin: Boolean, knox: KnoxLicense) {
+        val scope = rememberCoroutineScope()
+        var problems by remember { mutableStateOf<List<StartProblem>>(emptyList()) }
+        val change: ((KioskConfig) -> KioskConfig) -> Unit = { t ->
+            scope.launch {
+                app.store.updateConfig(t)
+                app.controller.reapply()
+            }
+        }
+
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+            Text("Bastion", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                if (state.active) "Kiosk is running" else "Kiosk is off",
+                color = if (state.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!deviceOwner) NotDeviceOwnerCard()
+
+            SetupChecklist(
+                hasPin = hasPin,
+                hasApps = config.hasRequiredApps(packageName),
+                comboNeeded = config.mode == KioskMode.SINGLE_APP,
+                comboOn = comboOn,
+                onSetPin = { pin -> scope.launch { app.store.setPin(pin) } },
+                onOpenAccessibility = {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                },
+            )
+
+            Spacer(Modifier.height(16.dp))
+            Row {
+                if (state.active) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                app.controller.stop()
+                                AdminSession.lock()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Stop kiosk") }
+                    Spacer(Modifier.width(12.dp))
+                    OutlinedButton(onClick = { AdminSession.lock(); finish() }) { Text("Back to kiosk") }
+                } else if (deviceOwner) {
+                    Button(onClick = {
+                        scope.launch {
+                            problems = app.controller.start()
+                            if (problems.isEmpty()) finish()
+                        }
+                    }) { Text("Start kiosk") }
+                }
+            }
+            problems.forEach { Text(it.message(), color = MaterialTheme.colorScheme.error) }
+
+            SettingsScreen(config, change)
+            KnoxSection(
+                available = app.knox.isAvailable(),
+                license = knox,
+                options = config.knox,
+                fullScreen = config.fullScreen,
+                onActivate = { key -> activateKnox(key) },
+                onChange = { o -> change { it.copy(knox = o) } },
+            )
+            Spacer(Modifier.height(48.dp))
+        }
+    }
+
+    private fun activateKnox(key: String) {
+        lifecycleScope.launch {
+            app.store.setKnoxLicense(key, KnoxStatus.ACTIVATING)
+            app.knox.activateLicense(key) { ok, error ->
+                app.scope.launch {
+                    app.store.setKnoxLicense(null, if (ok) KnoxStatus.ACTIVE else KnoxStatus.FAILED, error)
+                    app.controller.reapply()
+                }
+            }
+        }
+    }
+
+    companion object {
+        /** [unlocked] is trusted because only Bastion's own code can call this. */
+        fun open(context: Context, unlocked: Boolean) {
+            if (unlocked) AdminSession.unlock()
+            context.startActivity(
+                Intent(context, AdminActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            )
+        }
+    }
+}
+
+private fun StartProblem.message() = when (this) {
+    StartProblem.NOT_DEVICE_OWNER -> "Bastion must be the device owner."
+    StartProblem.NO_PIN -> "Set an admin PIN first."
+    StartProblem.NO_APPS -> "Choose the app(s) for kiosk mode."
+    StartProblem.COMBO_SERVICE_OFF -> "Turn on the exit key combo in Accessibility settings."
+}

@@ -1,0 +1,225 @@
+package com.bastion.kiosk.ui
+
+import android.app.ActivityManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import com.bastion.kiosk.BastionApp
+import com.bastion.kiosk.config.KioskConfig
+import com.bastion.kiosk.config.KioskMode
+import com.bastion.kiosk.exit.ComboKeyService
+import com.bastion.kiosk.policy.RelaunchTracker
+import com.bastion.kiosk.ui.apps.loadApps
+import com.bastion.kiosk.ui.theme.BastionTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Lock task root and HOME activity (R2, R4). Runs the boot decision, holds lock task, launches and
+ * relaunches the pinned app, shows the multi-app grid, and forwards HOME when kiosk is off.
+ */
+class KioskHomeActivity : ComponentActivity() {
+    private val app by lazy { BastionApp.from(this) }
+    private val tracker = RelaunchTracker()
+    private var config by mutableStateOf<KioskConfig?>(null)
+    private var fallback by mutableStateOf<String?>(null)
+    private var launchedPinned = false
+    private var pendingLaunch: Job? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            BastionTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    val c = config
+                    val message = fallback
+                    when {
+                        c == null -> Unit
+                        message != null -> FallbackScreen(
+                            message = message,
+                            onRetry = { retry() },
+                            onAdmin = { PinActivity.open(this) },
+                        )
+                        c.mode == KioskMode.MULTI_APP -> AppGrid(c.allowedPackages) { launch(it) }
+                        else -> StartingScreen { PinActivity.open(this) }
+                    }
+                }
+            }
+        }
+        lifecycleScope.launch {
+            app.store.config.collect {
+                config = it
+                applyKioskWindow(it.fullScreen, it.hardening.keepScreenOn)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            app.controller.handleBootIfNeeded()
+            val state = app.store.state()
+            if (!state.active) {
+                forwardHome(state.previousLauncher)
+                return@launch
+            }
+            holdLockTask()
+            val c = app.store.config()
+            if (c.mode == KioskMode.SINGLE_APP && fallback == null) onSingleAppResume(c)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        pendingLaunch?.cancel()
+    }
+
+    private fun holdLockTask() {
+        val am = getSystemService(ActivityManager::class.java)
+        val dpm = getSystemService(DevicePolicyManager::class.java)
+        if (am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE &&
+            dpm.isLockTaskPermitted(packageName)
+        ) {
+            runCatching { startLockTask() }
+        }
+    }
+
+    /** Pinned app came back to us: relaunch it, unless it failed too often (FR-016a). */
+    private fun onSingleAppResume(c: KioskConfig) {
+        if (intent.getBooleanExtra(EXTRA_COMBO_LOST, false) || !ComboKeyService.isEnabled(this)) {
+            intent.removeExtra(EXTRA_COMBO_LOST)
+            fallback = COMBO_LOST_MESSAGE
+            return
+        }
+        val pkg = c.cleanPackages(packageName).firstOrNull() ?: run {
+            fallback = "No app is pinned. Open the admin screen to choose one."
+            return
+        }
+        if (launchedPinned && !tracker.onAppEnded(System.currentTimeMillis())) {
+            fallback = "The app stopped several times in a row."
+            return
+        }
+        pendingLaunch?.cancel()
+        pendingLaunch = lifecycleScope.launch {
+            if (launchedPinned) delay(RELAUNCH_DELAY_MS)
+            if (!launch(pkg)) fallback = "The pinned app is not installed."
+        }
+    }
+
+    private fun retry() {
+        tracker.reset()
+        launchedPinned = false
+        fallback = null
+        lifecycleScope.launch { config?.let { onSingleAppResume(it) } }
+    }
+
+    private fun launch(pkg: String): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        return runCatching { startActivity(intent) }
+            .onSuccess { launchedPinned = true }
+            .isSuccess
+    }
+
+    /** Kiosk off: behave as a pass-through HOME (R4). */
+    private fun forwardHome(previous: String?) {
+        val target = previous?.let { ComponentName.unflattenFromString(it) }
+        val intent = if (target != null) {
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(target)
+        } else {
+            Intent(this, AdminActivity::class.java)
+        }
+        runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { startActivity(Intent(this, AdminActivity::class.java)) }
+        finish()
+    }
+
+    companion object {
+        private const val RELAUNCH_DELAY_MS = 500L
+        private const val COMBO_LOST_MESSAGE =
+            "The exit key combo stopped working. Tap the top-left corner 5 times to open the admin PIN."
+
+        private const val EXTRA_COMBO_LOST = "combo_lost"
+
+        fun open(context: Context, comboLost: Boolean = false) {
+            context.startActivity(
+                Intent(context, KioskHomeActivity::class.java)
+                    .putExtra(EXTRA_COMBO_LOST, comboLost)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StartingScreen(onAdmin: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        Text("Starting…", Modifier.align(Alignment.Center))
+        CornerTaps(Modifier.align(Alignment.TopStart), onTriggered = onAdmin)
+    }
+}
+
+@Composable
+private fun AppGrid(packages: List<String>, onLaunch: (String) -> Unit) {
+    val context = LocalContext.current
+    val apps by produceState(emptyList(), packages) {
+        value = withContext(Dispatchers.IO) { loadApps(context, packages) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(112.dp),
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            items(apps, key = { it.packageName }) { a ->
+                Column(
+                    Modifier.clickable { onLaunch(a.packageName) }.padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Image(a.icon, contentDescription = null, Modifier.size(64.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text(a.label, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                }
+            }
+        }
+        CornerTaps(Modifier.align(Alignment.TopStart)) { PinActivity.open(context) }
+    }
+}

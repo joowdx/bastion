@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A simple tower with battlements. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,34h8v6h6v-6h8v6h6v-6h8v16h-4v26h-28v-26h-4z" />
+    <path
+        android:fillColor="#2F6F5E"
+        android:pathData="M50,64a4,4 0,0 1,8 0v12h-8z" />
+</vector>

@@ -1,0 +1,23 @@
+package com.bastion.kiosk.admin
+
+import android.app.admin.DeviceAdminReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import com.bastion.kiosk.BastionApp
+import kotlinx.coroutines.launch
+
+class BastionAdminReceiver : DeviceAdminReceiver() {
+    /** Device owner removed: kiosk can no longer be enforced, so record it as off. */
+    override fun onDisabled(context: Context, intent: Intent) {
+        val app = BastionApp.from(context)
+        val pending = goAsync()
+        app.scope.launch {
+            try { app.store.setActive(false) } finally { pending.finish() }
+        }
+    }
+
+    companion object {
+        fun component(context: Context) = ComponentName(context, BastionAdminReceiver::class.java)
+    }
+}
