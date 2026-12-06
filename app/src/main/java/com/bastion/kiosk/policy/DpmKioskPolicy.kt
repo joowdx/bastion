@@ -61,6 +61,18 @@ class DpmKioskPolicy(private val context: Context) : KioskPolicy {
         }
     }
 
+    override fun hasUserRestriction(key: String): Boolean =
+        dpm.getUserRestrictions(admin).getBoolean(key, false)
+
+    override fun clearDeviceOwner(): Boolean = try {
+        @Suppress("DEPRECATION") // Still the only way for the owner to step down on API 28-37.
+        dpm.clearDeviceOwnerApp(context.packageName)
+        !dpm.isDeviceOwnerApp(context.packageName)
+    } catch (e: SecurityException) {
+        Log.w(TAG, "clearDeviceOwnerApp failed", e)
+        false
+    }
+
     /** One failed call is logged and never stops the rest (contracts/kiosk-policy.md). */
     private inline fun guard(what: String, block: () -> Unit) {
         try {

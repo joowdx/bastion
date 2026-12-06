@@ -1,0 +1,40 @@
+Bastion is open source: https://github.com/joowdx/bastion
+
+Bastion includes the following open-source libraries, used unmodified.
+
+libadb-android 3.1.1 (Muntashir Al-Islam)
+  Dual-licensed GPL-3.0-or-later OR Apache-2.0; Bastion uses it under Apache-2.0.
+  https://github.com/MuntashirAkon/libadb-android
+
+spake2-android 2.2.1 (Muntashir Al-Islam), pulled in by libadb-android
+  GNU Lesser General Public License v3.0 (LGPL-3.0).
+  Bastion links this library dynamically and has not modified it. Its complete source code is
+  available at https://github.com/MuntashirAkon/spake2-java and you may replace it with a
+  modified version. License texts: https://www.gnu.org/licenses/lgpl-3.0.txt and
+  https://www.gnu.org/licenses/gpl-3.0.txt
+
+Bouncy Castle (bcprov-jdk15to18) 1.81
+  MIT-style Bouncy Castle License. https://www.bouncycastle.org/licence.html
+  Copyright (c) 2000-2025 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org)
+
+Conscrypt (conscrypt-android) 2.5.3
+  Apache License 2.0. https://github.com/google/conscrypt
+
+AndroidX and Jetpack Compose libraries (activity, annotation, arch-core, autofill, collection,
+compose, concurrent, core, customview, datastore, emoji2, graphics, interpolator, lifecycle,
+navigationevent, profileinstaller, savedstate, startup, tracing, versionedparcelable, window)
+  Apache License 2.0. https://developer.android.com/jetpack/androidx
+
+Kotlin standard library and kotlinx.coroutines (JetBrains)
+  Apache License 2.0. https://github.com/JetBrains/kotlin  https://github.com/Kotlin/kotlinx.coroutines
+
+Okio 3.17.0 (Square)
+  Apache License 2.0. https://github.com/square/okio
+
+Guava listenablefuture 1.0 (Google)
+  Apache License 2.0. https://github.com/google/guava
+
+JSpecify annotations
+  Apache License 2.0. https://jspecify.dev
+
+Apache License 2.0 text: https://www.apache.org/licenses/LICENSE-2.0.txt

@@ -7,6 +7,7 @@ import com.bastion.kiosk.knox.KnoxPolicy
 import com.bastion.kiosk.knox.KnoxPolicyFactory
 import com.bastion.kiosk.policy.DpmKioskPolicy
 import com.bastion.kiosk.policy.KioskController
+import com.bastion.kiosk.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +18,7 @@ class BastionApp : Application() {
     val store by lazy { KioskConfigStore(this) }
     val knox: KnoxPolicy by lazy { KnoxPolicyFactory.create(this) }
     val controller by lazy { KioskController(this, store, DpmKioskPolicy(this), knox) }
+    val updates by lazy { UpdateManager(this, store, controller) }
 
     companion object {
         fun from(context: Context) = context.applicationContext as BastionApp

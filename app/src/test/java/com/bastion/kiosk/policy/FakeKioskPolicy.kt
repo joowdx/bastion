@@ -22,4 +22,6 @@ class FakeKioskPolicy(var deviceOwner: Boolean = true) : KioskPolicy {
     override fun setCameraDisabled(disabled: Boolean) { calls += "camera"; camera = disabled }
     override fun setStayOnWhilePluggedIn(enabled: Boolean) { calls += "stayOn"; stayOn = enabled }
     override fun setPersistentHome(enabled: Boolean) { calls += "home"; home = enabled }
+    override fun hasUserRestriction(key: String) = key in restrictions
+    override fun clearDeviceOwner(): Boolean { calls += "clearOwner"; deviceOwner = false; return true }
 }

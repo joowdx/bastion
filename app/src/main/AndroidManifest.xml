@@ -14,13 +14,17 @@
     <uses-permission android:name="com.samsung.android.knox.permission.KNOX_RESTRICTION_MGMT" />
     <uses-permission android:name="com.samsung.android.knox.permission.KNOX_CUSTOM_SYSTEM" />
 
-    <!-- 003 self-provisioning. INTERNET only so the in-app adb client can reach this device's
-         own Wireless debugging over 127.0.0.1 (constitution III, v1.3.0); no other network use.
+    <!-- 003 self-provisioning. INTERNET so the in-app adb client can reach this device's
+         own Wireless debugging over 127.0.0.1 (constitution III, v1.3.0), and (004, constitution
+         III v1.4.0) to read the public GitHub release list and download a release, only with
+         kiosk off and the admin screen open.
          POST_NOTIFICATIONS for the pairing-code reply notification (research R5).
          ACCESS_NETWORK_STATE to show whether Wi-Fi is connected on the Prepare step (T028). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 004: install a verified Bastion release as device owner (constitution III v1.4.0). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Granted over adb at setup; lets Bastion read the pinned app's exit records (FR-016a). -->
     <uses-permission
         android:name="android.permission.DUMP"
@@ -135,6 +139,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 004: install session status; only PackageInstaller sends it, via our PendingIntent. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
 
         <!-- adb-only recovery (R8): DUMP is held by the shell, not by apps. -->
         <receiver

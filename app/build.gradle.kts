@@ -8,6 +8,23 @@ plugins {
 val knoxJar = file("libs/knoxsdk.jar")
 val hasKnoxSdk = knoxJar.exists()
 
+// 004 research R1: the release tag is the only version source. CI passes -PbastionVersion=X.Y.Z;
+// every other build is a development build.
+val versionRule = Regex("""^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$""")
+val bastionVersion: String? = providers.gradleProperty("bastionVersion").orNull?.removePrefix("v")
+val officialVersion = bastionVersion?.let { v ->
+    val m = versionRule.matchEntire(v)
+        ?: throw GradleException("bastionVersion '$v' is not MAJOR.MINOR.PATCH (MAJOR 0-999, MINOR and PATCH 0-99)")
+    val (major, minor, patch) = m.destructured
+    v to major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
+}
+val updateRepo = providers.gradleProperty("bastionUpdateRepo").orNull ?: "joowdx/bastion"
+
+// 004 research R3: release signing comes from the environment (CI secrets); never from the repo.
+val signingEnv = listOf("BASTION_KEYSTORE_FILE", "BASTION_KEYSTORE_PASSWORD", "BASTION_KEY_ALIAS", "BASTION_KEY_PASSWORD")
+    .associateWith { providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank) }
+val canSignRelease = signingEnv.values.all { it != null }
+
 android {
     namespace = "com.bastion.kiosk"
     compileSdk {
@@ -18,13 +35,27 @@ android {
         applicationId = "com.bastion.kiosk"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = officialVersion?.second ?: 1
+        versionName = officialVersion?.first ?: "dev"
         buildConfigField("boolean", "KNOX_SDK", hasKnoxSdk.toString())
+        buildConfigField("boolean", "OFFICIAL_RELEASE", (officialVersion != null).toString())
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+    }
+
+    signingConfigs {
+        if (canSignRelease) {
+            create("release") {
+                storeFile = file(signingEnv.getValue("BASTION_KEYSTORE_FILE")!!)
+                storePassword = signingEnv.getValue("BASTION_KEYSTORE_PASSWORD")
+                keyAlias = signingEnv.getValue("BASTION_KEY_ALIAS")
+                keyPassword = signingEnv.getValue("BASTION_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (canSignRelease) signingConfig = signingConfigs.getByName("release")
             // 003 research R2/R3: R8 strips the unused parts of BouncyCastle (pulled in by
             // libadb for pairing) so the install grows by less than 6 MB (SC-006).
             isMinifyEnabled = true
@@ -80,4 +111,6 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // android.jar's org.json is a stub in JVM unit tests; this is the real one (004 ReleaseFeedTest).
+    testImplementation(libs.json)
 }

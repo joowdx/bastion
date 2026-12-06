@@ -26,6 +26,7 @@ class KioskConfigStore(private val context: Context) {
     val state: Flow<KioskState> = ds.data.map { it.toState() }
     val knoxLicense: Flow<KnoxLicense> = ds.data.map { it.toKnox() }
     val hasPin: Flow<Boolean> = ds.data.map { it[K.PIN_HASH] != null }
+    val updateState: Flow<UpdateState> = ds.data.map { it.toUpdateState() }
 
     suspend fun config(): KioskConfig = config.first()
     suspend fun state(): KioskState = state.first()
@@ -104,6 +105,37 @@ class KioskConfigStore(private val context: Context) {
             }
         }
     }
+
+    // --- Updates (004 data-model.md UpdateState; never exported) ---
+
+    suspend fun updateState(): UpdateState = updateState.first()
+
+    suspend fun setLastAutoCheck(now: Long) { ds.edit { it[K.U_LAST_AUTO] = now } }
+
+    /** Stores the newest release seen, or clears it with null. */
+    suspend fun setLatestRelease(version: String?, notes: String?) {
+        ds.edit {
+            if (version == null) { it.remove(K.U_LATEST); it.remove(K.U_NOTES); return@edit }
+            it[K.U_LATEST] = version
+            it[K.U_NOTES] = notes ?: ""
+        }
+    }
+
+    suspend fun setPendingUpdate(version: String?) {
+        ds.edit { if (version == null) it.remove(K.U_PENDING) else it[K.U_PENDING] = version }
+    }
+
+    suspend fun setUpdateError(message: String?) {
+        ds.edit { if (message == null) it.remove(K.U_ERROR) else it[K.U_ERROR] = message }
+    }
+
+    private fun Preferences.toUpdateState() = UpdateState(
+        lastAutoCheck = this[K.U_LAST_AUTO] ?: 0L,
+        latestVersion = this[K.U_LATEST],
+        latestNotes = this[K.U_NOTES],
+        pendingTo = this[K.U_PENDING],
+        lastError = this[K.U_ERROR],
+    )
 
     // --- Knox license (data-model.md KnoxLicense) ---
 
@@ -209,7 +241,21 @@ class KioskConfigStore(private val context: Context) {
         val KNOX_KEY = stringPreferencesKey("knox_license_key")
         val KNOX_STATUS = stringPreferencesKey("knox_status")
         val KNOX_ERROR = stringPreferencesKey("knox_error")
+        val U_LAST_AUTO = longPreferencesKey("update_last_auto_check")
+        val U_LATEST = stringPreferencesKey("update_latest_version")
+        val U_NOTES = stringPreferencesKey("update_latest_notes")
+        val U_PENDING = stringPreferencesKey("update_pending_to")
+        val U_ERROR = stringPreferencesKey("update_last_error")
     }
 }
 
 data class KnoxLicense(val hasKey: Boolean, val status: KnoxStatus, val lastError: String?)
+
+/** Update bookkeeping (004 data-model.md UpdateState). */
+data class UpdateState(
+    val lastAutoCheck: Long = 0L,
+    val latestVersion: String? = null,
+    val latestNotes: String? = null,
+    val pendingTo: String? = null,
+    val lastError: String? = null,
+)

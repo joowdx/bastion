@@ -1,5 +1,6 @@
 package com.bastion.kiosk.config
 
+import com.bastion.kiosk.BuildConfig
 import com.bastion.kiosk.auth.PinHasher
 import java.util.Base64
 
@@ -26,6 +27,7 @@ object ConfigCodec {
     private val PACKAGE = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
 
     private const val K_FORMAT = "format"
+    private const val K_VERSION = "bastion_version" // 004: informational, ignored by decode
     private const val K_MODE = "mode"
     private const val K_APPS = "apps"
     private const val K_FULL_SCREEN = "full_screen"
@@ -73,10 +75,11 @@ object ConfigCodec {
     private fun knox(name: String, get: (KnoxOptions) -> Boolean, set: (KnoxOptions, Boolean) -> KnoxOptions) =
         Flag("knox.$name", { get(it.knox) }, { c, v -> c.copy(knox = set(c.knox, v)) })
 
-    fun encode(bundle: ConfigBundle): String = buildString {
+    fun encode(bundle: ConfigBundle, version: String = BuildConfig.VERSION_NAME): String = buildString {
         val c = bundle.config
         appendLine("# Bastion kiosk configuration. Contains the admin PIN hash: keep private.")
         appendLine("$K_FORMAT=$FORMAT")
+        appendLine("$K_VERSION=$version")
         appendLine("$K_MODE=${c.mode.name}")
         appendLine("$K_APPS=${c.allowedPackages.joinToString(",")}")
         appendLine("$K_BOOT=${c.bootBehavior.name}")

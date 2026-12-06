@@ -8,7 +8,10 @@ On Samsung devices, in a build with the Knox SDK and with a Knox license, it als
 system bars for any app and blocks power-off, split screen and edge panels. Settings can be
 exported to a file and imported on another device.
 
-Bastion is fully offline: no INTERNET permission, no account, no cloud.
+Bastion needs no account and no cloud. Its only network use is the device's own Wireless
+debugging over 127.0.0.1 (setup without a computer) and, with kiosk off and the admin screen
+open, reading this repository's public release list to offer updates. Nothing is sent about the
+device, and nothing runs in the background or during a kiosk session.
 
 ## Build
 
@@ -26,6 +29,22 @@ The Knox SDK cannot be downloaded from Maven. Get `knoxsdk.jar` from the Samsung
 portal and place it at `app/libs/knoxsdk.jar` (gitignored). Gradle then compiles
 `app/src/knox/java`; without the jar it compiles `app/src/noknox/java`. Knox settings are hidden
 in builds without the jar and on non-Samsung devices. You also need a free KPE Premium license key from the Knox Admin Portal.
+
+## Install a release
+
+Download `bastion-X.Y.Z.apk` and `bastion-X.Y.Z.apk.sha256` from the
+[releases page](https://github.com/joowdx/bastion/releases), check the file, and install it:
+
+```bash
+shasum -a 256 -c bastion-X.Y.Z.apk.sha256
+adb install bastion-X.Y.Z.apk
+```
+
+Releases are signed with the Bastion release key, so they cannot replace a debug build: remove
+device owner and uninstall the debug build first, then provision the release as below.
+After that, the admin screen shows the installed version, tells you when a newer release
+exists (checked at most once a day, only with kiosk off) and installs it after you confirm
+with the PIN. Settings and the PIN are kept.
 
 ## Provision
 
@@ -81,11 +100,46 @@ Lost PIN (stops kiosk, lifts restrictions, clears the PIN; works only from adb):
 adb shell am broadcast -a com.bastion.kiosk.action.RECOVER -n com.bastion.kiosk/.recovery.RecoveryReceiver
 ```
 
-Remove Bastion as device owner (debug builds only):
+Remove Bastion as device owner: with kiosk off, admin screen → "Remove Bastion as device owner"
+and confirm with the PIN. Debug builds can also use adb:
 
 ```bash
 adb shell dpm remove-active-admin com.bastion.kiosk/.admin.BastionAdminReceiver
 ```
+
+## Cut a release
+
+One time: create the release key and add it to the repository's Actions secrets.
+
+```bash
+keytool -genkeypair -v -keystore ~/bastion-release.jks -alias bastion -keyalg RSA -keysize 4096 -validity 10950
+```
+
+```bash
+base64 -i ~/bastion-release.jks | gh secret set BASTION_KEYSTORE_B64
+```
+
+Also set `BASTION_KEYSTORE_PASSWORD`, `BASTION_KEY_ALIAS` and `BASTION_KEY_PASSWORD`
+(`gh secret set NAME` prompts for the value). Keep an offline backup of the `.jks` and its
+passwords: without them no device can ever take another update.
+
+Each release: tag a commit on `master` with a version higher than the last one
+(`vMAJOR.MINOR.PATCH`; MINOR and PATCH 0–99) and push the tag.
+
+```bash
+git tag -a v0.4.0 -m "v0.4.0"
+```
+
+```bash
+git push origin v0.4.0
+```
+
+The Release workflow builds, tests, lints and signs the APK, checks it, and publishes a GitHub
+release with the APK, its `.sha256` and notes from the commit log. A failed step publishes
+nothing. To build a signed APK locally, export `BASTION_KEYSTORE_FILE`,
+`BASTION_KEYSTORE_PASSWORD`, `BASTION_KEY_ALIAS` and `BASTION_KEY_PASSWORD` and run
+`./gradlew assembleRelease -PbastionVersion=X.Y.Z`; without `-PbastionVersion` the build is a
+development build.
 
 ## Project
 

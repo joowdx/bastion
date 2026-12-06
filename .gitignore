@@ -9,3 +9,7 @@ captures/
 # Samsung Knox SDK: licensed download, never committed
 app/libs/*.jar
 app/libs/*.aar
+
+# Release signing key: never committed (004 research R3)
+*.jks
+*.keystore

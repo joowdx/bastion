@@ -37,6 +37,8 @@ import androidx.lifecycle.lifecycleScope
 import com.bastion.kiosk.BastionApp
 import com.bastion.kiosk.auth.AdminSession
 import com.bastion.kiosk.config.ConfigBundle
+import com.bastion.kiosk.auth.PinGate
+import com.bastion.kiosk.auth.PinHasher
 import com.bastion.kiosk.config.ConfigCodec
 import com.bastion.kiosk.config.DecodeResult
 import com.bastion.kiosk.config.ImportPreview
@@ -51,6 +53,11 @@ import com.bastion.kiosk.ui.settings.KnoxSection
 import com.bastion.kiosk.ui.settings.SettingsScreen
 import com.bastion.kiosk.ui.settings.TransferMessage
 import com.bastion.kiosk.ui.settings.TransferSection
+import com.bastion.kiosk.ui.settings.UpdateSection
+import com.bastion.kiosk.ui.settings.UpdateUi
+import com.bastion.kiosk.update.CheckResult
+import com.bastion.kiosk.update.InstallState
+import kotlinx.coroutines.Job
 import com.bastion.kiosk.ui.settings.message
 import com.bastion.kiosk.ui.setup.NotDeviceOwnerCard
 import com.bastion.kiosk.ui.setup.SetupChecklist
@@ -67,6 +74,12 @@ class AdminActivity : ComponentActivity() {
     private var deviceOwner by mutableStateOf(false)
     private var transferMessage by mutableStateOf<TransferMessage?>(null)
     private var pendingImport by mutableStateOf<Pair<ConfigBundle, ImportPreview>?>(null)
+    private var ownerMessage by mutableStateOf<String?>(null)
+    private var checking by mutableStateOf(false)
+    private var checkResult by mutableStateOf<String?>(null)
+    private var installState by mutableStateOf<InstallState?>(null)
+    /** Checks and downloads stop when the admin screen goes away (004 research R6). */
+    private val updateJobs = mutableListOf<Job>()
 
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         closeFilePicker()
@@ -88,11 +101,12 @@ class AdminActivity : ComponentActivity() {
                     val state by app.store.state.collectAsState(initial = null)
                     val hasPin by app.store.hasPin.collectAsState(initial = false)
                     val knox by app.store.knoxLicense.collectAsState(initial = null)
+                    val updates by app.store.updateState.collectAsState(initial = null)
                     val c = config
                     val s = state
                     val k = knox
                     if (c != null && s != null && k != null) {
-                        AdminContent(c, s, hasPin, k)
+                        AdminContent(c, s, hasPin, k, updates?.let { u -> updateUi(u) } ?: UpdateUi())
                     }
                 }
             }
@@ -107,12 +121,24 @@ class AdminActivity : ComponentActivity() {
             if (app.store.state().active && !AdminSession.isUnlocked()) {
                 PinActivity.open(this@AdminActivity)
                 finish()
+                return@launch
             }
+            // Automatic check: kiosk off, at most once per 24 h, fails silently (FR-009).
+            if (app.updates.autoCheckDue()) updateJobs += lifecycleScope.launch { app.updates.check(auto = true) }
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // A committed install carries on in Android; everything before it stops here.
+        updateJobs.forEach { it.cancel() }
+        updateJobs.clear()
+        checking = false
+        if (installState !is InstallState.Installing) installState = null
+    }
+
     @Composable
-    private fun AdminContent(config: KioskConfig, state: KioskState, hasPin: Boolean, knox: KnoxLicense) {
+    private fun AdminContent(config: KioskConfig, state: KioskState, hasPin: Boolean, knox: KnoxLicense, update: UpdateUi) {
         val scope = rememberCoroutineScope()
         var problems by remember { mutableStateOf<List<StartProblem>>(emptyList()) }
         val change: ((KioskConfig) -> KioskConfig) -> Unit = { t ->
@@ -174,6 +200,18 @@ class AdminActivity : ComponentActivity() {
                 onImport = { openFilePicker(Intent.ACTION_OPEN_DOCUMENT) { importLauncher.launch(IMPORT_TYPES) } },
                 onConfirmImport = { confirmImport() },
                 onCancelImport = { pendingImport = null },
+            )
+
+            UpdateSection(
+                kioskActive = state.active,
+                deviceOwner = deviceOwner,
+                hasPin = hasPin,
+                update = update,
+                ownerMessage = ownerMessage,
+                verifyPin = { pin -> verifyPin(pin) },
+                onCheck = { checkNow() },
+                onInstall = { installNow() },
+                onRemoveOwner = { removeOwner() },
             )
 
             SettingsScreen(config, change, knox = app.knox.isAvailable())
@@ -268,6 +306,74 @@ class AdminActivity : ComponentActivity() {
             app.store.importConfig(bundle.config, bundle.pin)
             app.controller.reapply() // live session updates like a manual change (FR-011)
             transferMessage = TransferMessage("Configuration imported.")
+        }
+    }
+
+    // --- Updates and owner removal (004) ---
+
+    /** Same check as PinActivity, sharing its attempt counter and lockout. */
+    private suspend fun verifyPin(pin: String): PinGate.Result {
+        val hashed = app.store.pinHash() ?: return PinGate.Result.Ok
+        val correct = withContext(Dispatchers.Default) { PinHasher.verify(pin, hashed) }
+        val (result, next) = PinGate.attempt(app.store.attempts(), correct, System.currentTimeMillis())
+        app.store.setAttempts(next)
+        return result
+    }
+
+    private fun updateUi(u: com.bastion.kiosk.config.UpdateState): UpdateUi {
+        val install = installState
+        return UpdateUi(
+            latestVersion = u.latestVersion,
+            latestNotes = u.latestNotes,
+            checking = checking,
+            checkResult = checkResult,
+            progress = when (install) {
+                is InstallState.Downloading -> "Downloading… ${install.percent}%"
+                InstallState.Verifying -> "Checking the download…"
+                // The receiver clears pendingTo when Android refuses the session.
+                InstallState.Installing -> if (u.pendingTo != null) "Installing…" else null
+                is InstallState.Failed, null -> null
+            },
+            error = (install as? InstallState.Failed)?.message ?: u.lastError,
+        )
+    }
+
+    private fun checkNow() {
+        checkResult = null
+        if (installState is InstallState.Failed) installState = null
+        checking = true
+        updateJobs += lifecycleScope.launch {
+            try {
+                checkResult = when (val r = app.updates.check(auto = false)) {
+                    CheckResult.UpToDate -> "Bastion is up to date"
+                    is CheckResult.Available -> null // the notice shows it
+                    is CheckResult.Failed -> r.message
+                    CheckResult.Skipped -> null
+                }
+            } finally {
+                checking = false
+            }
+        }
+    }
+
+    private fun installNow() {
+        checkResult = null
+        installState = InstallState.Downloading(0)
+        updateJobs += lifecycleScope.launch {
+            try {
+                app.updates.install { s -> installState = s }
+            } finally {
+                if (installState !is InstallState.Installing && installState !is InstallState.Failed) installState = null
+            }
+        }
+    }
+
+    private fun removeOwner() {
+        ownerMessage = null
+        lifecycleScope.launch {
+            val removed = app.controller.removeDeviceOwner()
+            deviceOwner = app.controller.isDeviceOwner()
+            if (!removed) ownerMessage = "Bastion could not remove itself as device owner."
         }
     }
 

@@ -1,10 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: 1.2.0 → 1.3.0 (MINOR: principle III loopback-only network exception for
-  in-app self-provisioning; Platform Constraints list the Wireless debugging route)
+- Version change: 1.3.0 → 1.4.0 (MINOR: principle III exception for admin-only update checks
+  and downloads from the project's public release page; Platform Constraints name the release
+  channel; 004-versioned-releases)
 - Modified principles: III. Local and Offline-First
 - Templates: plan/spec/tasks templates need no change
-- Earlier: 1.0.0 → 1.2.0 (principle I accessibility exception; principle III Knox license
+- Earlier: 1.2.0 → 1.3.0 (principle III loopback exception for self-provisioning);
+  1.0.0 → 1.2.0 (principle I accessibility exception; principle III Knox license
   exception; compile SDK 37.2); template → 1.0.0 (initial ratification)
 - Principles added: I. Device Owner Is the Only Enforcement Path; II. No Lockout (NON-NEGOTIABLE);
   III. Local and Offline-First; IV. Native Kotlin and Compose; V. Policy Logic Is Tested;
@@ -59,7 +61,14 @@ data on it.
 - One exception: Bastion MAY hold the INTERNET permission solely so that its one-time
   self-provisioning can talk to the device's own Wireless debugging service over the loopback
   address. Sockets MUST connect only to the loopback address, MUST be open only while the
-  admin is running self-provisioning, and no other code MAY open a network connection.
+  admin is running self-provisioning.
+- One exception: Bastion MAY reach the project's public release page over the internet solely
+  to check for a newer Bastion release and download its package. This MUST happen only while
+  kiosk mode is off and the admin screen is open (automatically at most once per 24 hours, or
+  when the admin asks); never in the background and never during a kiosk session. Requests
+  MUST NOT carry device data, settings or identifiers, and an update MUST be installed only
+  after the admin taps Install.
+- No other code MAY open a network connection.
 
 Rationale: kiosks often run on locked-down or offline networks; remote management is a later,
 separately specified feature.
@@ -102,6 +111,8 @@ Rationale: the feature set is still being discovered; small surfaces are easier 
 - Provisioning is through `adb shell dpm set-device-owner` from a computer, or from inside
   Bastion over the device's own Wireless debugging (Android 11+); QR/NFC provisioning is a
   later feature.
+- Releases are signed packages published on the project's GitHub releases page from a version
+  tag; the release signing key never enters the repository.
 
 ## Development Workflow
 
@@ -120,4 +131,4 @@ Rationale: the feature set is still being discovered; small surfaces are easier 
   wording.
 - Reviews of each feature MUST confirm compliance with principles I, II and V.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06
+**Version**: 1.4.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06

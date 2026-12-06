@@ -62,6 +62,24 @@ class ConfigCodecTest {
         assertEquals("format=1", l[1])
     }
 
+    // --- 004 US2: version line ---
+
+    @Test fun `encode writes the bastion version after the format`() {
+        val l = ConfigCodec.encode(ConfigBundle(custom), version = "0.4.0").lines().filter { it.isNotBlank() }
+        assertEquals("format=1", l[1])
+        assertEquals("bastion_version=0.4.0", l[2])
+        val dev = ConfigCodec.encode(ConfigBundle(custom), version = "dev")
+        assertTrue(dev.lines().contains("bastion_version=dev"))
+    }
+
+    @Test fun `the version line does not change what is decoded`() {
+        val without = ConfigCodec.encode(ConfigBundle(custom, pin)).lines()
+            .filterNot { it.startsWith("bastion_version=") }.joinToString("\n")
+        val with = without.replace("format=1", "format=1\nbastion_version=9.9.9")
+        assertEquals(ok(without), ok(with))
+        assertEquals(ConfigBundle(custom, pin), ok(with))
+    }
+
     @Test fun `pin lines appear only when a pin is set`() {
         assertFalse(ConfigCodec.encode(ConfigBundle(custom)).contains("pin_"))
         val text = ConfigCodec.encode(ConfigBundle(custom, pin))

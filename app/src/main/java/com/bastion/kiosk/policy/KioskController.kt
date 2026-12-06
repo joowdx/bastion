@@ -14,6 +14,7 @@ import com.bastion.kiosk.knox.KnoxPolicy
 import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.ui.AdminActivity
 import com.bastion.kiosk.ui.KioskHomeActivity
+import com.bastion.kiosk.update.UpdatePolicy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,6 +88,25 @@ class KioskController(
         if (!policy.isDeviceOwner() || !store.state().active) return false
         reapply()
         return true
+    }
+
+    /**
+     * Stops kiosk mode and gives up device owner (004 FR-015). Refused while kiosk is on; returns
+     * true once Bastion is no longer device owner.
+     */
+    suspend fun removeDeviceOwner(): Boolean {
+        if (!policy.isDeviceOwner()) return true
+        if (!UpdatePolicy.mayRemoveOwner(kioskActive = store.state().active)) return false
+        stop()
+        return mutex.withLock { policy.clearDeviceOwner() }
+    }
+
+    /** Is [key] set right now? Lets the updater lift the install block for one session. */
+    fun hasUserRestriction(key: String) = policy.isDeviceOwner() && policy.hasUserRestriction(key)
+
+    /** Sets or clears one restriction outside a plan; [reapply] restores the planned state. */
+    suspend fun setUserRestriction(key: String, enabled: Boolean) = mutex.withLock {
+        if (policy.isDeviceOwner()) policy.setUserRestriction(key, enabled)
     }
 
     /** Runs the boot decision once per boot (R4); safe to call from several entry points. */
