@@ -20,6 +20,7 @@ hardening.block_usb_transfer=false
 hardening.block_app_installs=false
 hardening.disable_camera=false
 hardening.block_wifi_bluetooth_changes=false
+hardening.grant_app_permissions=false
 knox.hide_system_bars=true                                               # (default true)
 knox.block_multi_window=true                                             # (default true)
 knox.block_edge_and_task_manager=true                                    # (default true)

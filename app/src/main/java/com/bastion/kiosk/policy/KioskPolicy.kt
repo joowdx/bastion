@@ -10,6 +10,11 @@ interface KioskPolicy {
     fun setCameraDisabled(disabled: Boolean)
     fun setStayOnWhilePluggedIn(enabled: Boolean)
     fun setPersistentHome(enabled: Boolean)
+    /**
+     * [granted] true grants every runtime permission [pkg] requests and locks it; false hands
+     * them back to the user without revoking anything.
+     */
+    fun setAppPermissionsGranted(pkg: String, granted: Boolean)
 
     /** True if [key] is currently set on this user (004 research R8: installs need it clear). */
     fun hasUserRestriction(key: String): Boolean

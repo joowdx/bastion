@@ -12,6 +12,8 @@ object PlanApplier {
         plan.restrictionsOn.forEach { policy.setUserRestriction(it, true) }
         plan.restrictionsOff.forEach { policy.setUserRestriction(it, false) }
         policy.setCameraDisabled(plan.cameraDisabled)
+        plan.permissionsGranted.forEach { policy.setAppPermissionsGranted(it, true) }
+        plan.permissionsReleased.forEach { policy.setAppPermissionsGranted(it, false) }
         policy.setStayOnWhilePluggedIn(plan.stayOnWhilePluggedIn)
         policy.setPersistentHome(plan.bastionIsHome)
     }

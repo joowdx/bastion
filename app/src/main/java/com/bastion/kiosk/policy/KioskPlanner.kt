@@ -34,10 +34,12 @@ class KioskPlanner(private val selfPackage: String) {
                 stayOnWhilePluggedIn = false,
                 bastionIsHome = bastionIsHome,
                 knox = KnoxPlan(),
+                permissionsReleased = config.cleanPackages(selfPackage),
             )
         }
 
         val on = managed + always
+        val apps = config.cleanPackages(selfPackage)
         return PolicyPlan(
             lockTaskPackages = (listOf(selfPackage) + config.cleanPackages(selfPackage) + extraPackages)
                 .filter { it.isNotBlank() }
@@ -49,6 +51,8 @@ class KioskPlanner(private val selfPackage: String) {
             cameraDisabled = config.hardening.disableCamera,
             stayOnWhilePluggedIn = config.hardening.keepScreenOn,
             bastionIsHome = true,
+            permissionsGranted = apps.takeIf { config.hardening.grantAppPermissions }.orEmpty(),
+            permissionsReleased = apps.takeUnless { config.hardening.grantAppPermissions }.orEmpty(),
             knox = if (knoxReady) {
                 KnoxPlan(
                     hideSystemBars = config.fullScreen && config.knox.hideSystemBars,

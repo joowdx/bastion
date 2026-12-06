@@ -21,5 +21,8 @@ fun HardeningSection(h: Hardening, onChange: (Hardening) -> Unit) {
         SwitchRow("Disable camera", h.disableCamera, { onChange(h.copy(disableCamera = it)) })
         SwitchRow("Block Wi-Fi and Bluetooth changes", h.blockWifiBluetoothChanges,
             { onChange(h.copy(blockWifiBluetoothChanges = it)) })
+        SwitchRow("Grant kiosk apps' permissions", h.grantAppPermissions,
+            { onChange(h.copy(grantAppPermissions = it)) },
+            subtitle = "Allows everything the apps ask for, with no prompts; people can't turn it off")
     }
 }

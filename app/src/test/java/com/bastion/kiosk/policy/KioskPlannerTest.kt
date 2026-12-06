@@ -140,4 +140,24 @@ class KioskPlannerTest {
         val plan = planner.plan(single, active = true, extraPackages = listOf(self, "com.shop.pos", ""))
         assertEquals(listOf(self, "com.shop.pos"), plan.lockTaskPackages)
     }
+
+    @Test fun `granting permissions covers the kiosk apps only while kiosk runs`() {
+        val on = single.copy(
+            allowedPackages = listOf("com.shop.pos", self),
+            hardening = Hardening(grantAppPermissions = true),
+        )
+        val running = planner.plan(on, active = true)
+        assertEquals(listOf("com.shop.pos"), running.permissionsGranted)
+        assertTrue(running.permissionsReleased.isEmpty())
+
+        val stopped = planner.plan(on, active = false)
+        assertTrue(stopped.permissionsGranted.isEmpty())
+        assertEquals(listOf("com.shop.pos"), stopped.permissionsReleased)
+    }
+
+    @Test fun `grant toggle off hands permissions back`() {
+        val plan = planner.plan(single, active = true)
+        assertTrue(plan.permissionsGranted.isEmpty())
+        assertEquals(listOf("com.shop.pos"), plan.permissionsReleased)
+    }
 }

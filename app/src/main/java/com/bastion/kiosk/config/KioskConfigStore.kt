@@ -162,6 +162,7 @@ class KioskConfigStore(private val context: Context) {
             blockAppInstalls = this[K.H_INSTALLS] ?: false,
             disableCamera = this[K.H_CAMERA] ?: false,
             blockWifiBluetoothChanges = this[K.H_WIFI_BT] ?: false,
+            grantAppPermissions = this[K.H_GRANT_PERMS] ?: false,
         ),
         knox = KnoxOptions(
             hideSystemBars = this[K.X_BARS] ?: true,
@@ -186,6 +187,7 @@ class KioskConfigStore(private val context: Context) {
             this@putConfig[K.H_INSTALLS] = blockAppInstalls
             this@putConfig[K.H_CAMERA] = disableCamera
             this@putConfig[K.H_WIFI_BT] = blockWifiBluetoothChanges
+            this@putConfig[K.H_GRANT_PERMS] = grantAppPermissions
         }
         with(c.knox) {
             this@putConfig[K.X_BARS] = hideSystemBars
@@ -226,6 +228,7 @@ class KioskConfigStore(private val context: Context) {
         val H_INSTALLS = booleanPreferencesKey("h_app_installs")
         val H_CAMERA = booleanPreferencesKey("h_camera")
         val H_WIFI_BT = booleanPreferencesKey("h_wifi_bt")
+        val H_GRANT_PERMS = booleanPreferencesKey("h_grant_perms")
         val X_BARS = booleanPreferencesKey("knox_hide_bars")
         val X_MULTI = booleanPreferencesKey("knox_multi_window")
         val X_EDGE = booleanPreferencesKey("knox_edge_task")

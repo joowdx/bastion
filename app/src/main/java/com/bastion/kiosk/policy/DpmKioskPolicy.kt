@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import android.os.BatteryManager
 import android.provider.Settings
 import android.util.Log
@@ -58,6 +60,37 @@ class DpmKioskPolicy(private val context: Context) : KioskPolicy {
                 addCategory(Intent.CATEGORY_DEFAULT)
             }
             dpm.addPersistentPreferredActivity(admin, filter, home)
+        }
+    }
+
+    override fun setAppPermissionsGranted(pkg: String, granted: Boolean) {
+        val state = if (granted) {
+            DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
+        } else {
+            DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
+        }
+        runtimePermissions(pkg).forEach { permission ->
+            // Some permissions (hard-restricted SMS and call log ones) can't be granted; skip them.
+            guard("permission $pkg $permission") {
+                if (!dpm.setPermissionGrantState(admin, pkg, permission, state)) {
+                    Log.w(TAG, "permission $pkg $permission not set")
+                }
+            }
+        }
+    }
+
+    /** Runtime (dangerous) permissions [pkg] declares; empty if it isn't installed. */
+    private fun runtimePermissions(pkg: String): List<String> {
+        val pm = context.packageManager
+        val requested = try {
+            @Suppress("DEPRECATION") // The flags overload needs API 33.
+            pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        } ?: return emptyList()
+        return requested.filter { name ->
+            runCatching { pm.getPermissionInfo(name, 0).protection == PermissionInfo.PROTECTION_DANGEROUS }
+                .getOrDefault(false)
         }
     }
 

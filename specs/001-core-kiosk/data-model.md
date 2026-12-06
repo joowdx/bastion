@@ -27,6 +27,7 @@ encrypted app storage. No database.
 | blockAppInstalls | false |
 | disableCamera | false |
 | blockWifiBluetoothChanges | false |
+| grantAppPermissions | false |
 
 ### KnoxOptions
 

@@ -10,6 +10,10 @@ data class PolicyPlan(
     val cameraDisabled: Boolean,
     val stayOnWhilePluggedIn: Boolean,
     val bastionIsHome: Boolean,
+    /** Apps whose runtime permissions are granted and locked. */
+    val permissionsGranted: List<String> = emptyList(),
+    /** Apps whose permissions go back to the user's control (grants already given stay). */
+    val permissionsReleased: List<String> = emptyList(),
     val knox: KnoxPlan,
 )
 

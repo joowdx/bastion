@@ -14,6 +14,7 @@ data class Hardening(
     val blockAppInstalls: Boolean = false,
     val disableCamera: Boolean = false,
     val blockWifiBluetoothChanges: Boolean = false,
+    val grantAppPermissions: Boolean = false,
 )
 
 /** Samsung-only extras, applied only when Knox is available and licensed (research R9). */

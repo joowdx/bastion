@@ -24,6 +24,7 @@ class ConfigCodecTest {
             blockAppInstalls = true,
             disableCamera = true,
             blockWifiBluetoothChanges = true,
+            grantAppPermissions = true,
         ),
         knox = KnoxOptions(
             hideSystemBars = false,

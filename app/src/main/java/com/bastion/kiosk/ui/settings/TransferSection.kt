@@ -111,6 +111,7 @@ private fun hardeningOn(p: ImportPreview): List<String> = with(p.config.hardenin
         "block app installs".takeIf { blockAppInstalls },
         "disable camera".takeIf { disableCamera },
         "block Wi-Fi/Bluetooth changes".takeIf { blockWifiBluetoothChanges },
+        "grant app permissions".takeIf { grantAppPermissions },
     )
 }
 
