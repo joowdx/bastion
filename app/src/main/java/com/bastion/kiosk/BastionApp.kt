@@ -24,7 +24,7 @@ class BastionApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store by lazy { KioskConfigStore(this) }
     val knox: KnoxPolicy by lazy { KnoxPolicyFactory.create(this) }
-    val controller by lazy { KioskController(this, store, DpmKioskPolicy(this), knox) }
+    val controller by lazy { KioskController(this, store, DpmKioskPolicy(this), knox, Dispatchers.IO) }
     val updates by lazy { UpdateManager(this, store, controller) }
 
     /** Bastion's appearance choice, shared by every screen's theme (data-model.md KioskConfig.appearance). */

@@ -1,9 +1,12 @@
 package com.bastion.kiosk.policy
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import com.bastion.kiosk.boot.BootAction
 import com.bastion.kiosk.boot.BootDecider
 import com.bastion.kiosk.config.KioskConfig
@@ -15,9 +18,14 @@ import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.ui.AdminActivity
 import com.bastion.kiosk.ui.KioskHomeActivity
 import com.bastion.kiosk.update.UpdatePolicy
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 enum class StartProblem { NOT_DEVICE_OWNER, NO_PIN, NO_APPS, COMBO_SERVICE_OFF }
 
@@ -27,10 +35,16 @@ class KioskController(
     private val store: KioskConfigStore,
     private val policy: KioskPolicy,
     private val knox: KnoxPolicy,
+    /** Where every policy and Knox call runs, so a switch never blocks the UI (007 research R1). */
+    private val io: CoroutineDispatcher,
 ) {
     private val self = context.packageName
     private val planner = KioskPlanner(self)
     private val mutex = Mutex()
+    private val gate = SwitchGate()
+
+    /** Which start or stop is running; the admin screen shows progress from it (007 R5). */
+    val switching: StateFlow<KioskSwitch> = gate.state
 
     /** Package let into lock task while the admin uses the file picker (002 research R8). */
     @Volatile private var filePicker: String? = null
@@ -47,20 +61,76 @@ class KioskController(
         }
     }
 
-    /** Returns the problems that stopped it, or an empty list when kiosk is now running. */
-    suspend fun start(): List<StartProblem> = mutex.withLock {
-        val config = store.config()
-        val problems = startProblems(config)
-        if (problems.isNotEmpty()) return problems
-        store.setActive(true)
-        applyPlan(config, active = true)
-        KioskHomeActivity.open(context)
-        emptyList()
+    /**
+     * Returns the problems that stopped it, an empty list when kiosk is now running, or null when
+     * another start or stop is already running and this call did nothing (contracts/kiosk-switch.md).
+     */
+    suspend fun start(): List<StartProblem>? {
+        if (!gate.tryBegin(KioskSwitch.STARTING)) {
+            Log.i(TAG, "busy")
+            return null
+        }
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            return withContext(NonCancellable + io) {
+                mutex.withLock {
+                    val config = store.config()
+                    val problems = startProblems(config)
+                    if (problems.isNotEmpty()) return@withLock problems
+                    store.setActive(true)
+                    applyPlan(config, active = true)
+                    log("on-plan", t0)
+                    withContext(Dispatchers.Main) { KioskHomeActivity.open(context) }
+                    log("open-home", t0)
+                    emptyList()
+                }
+            }
+        } finally {
+            gate.end()
+            log("done", t0)
+        }
     }
 
-    suspend fun stop() = mutex.withLock {
-        store.setActive(false)
-        applyPlan(store.config(), active = false)
+    /**
+     * Stops kiosk (007 research R2). [leaveLockTask] ends lock task from the session admin on
+     * screen, so Android keeps that screen; only the session admin passes one. Without it the
+     * off plan's empty allowlist ends lock task, as before 007. Does nothing if a switch is running.
+     */
+    suspend fun stop(leaveLockTask: (suspend () -> Unit)? = null) {
+        if (!gate.tryBegin(KioskSwitch.STOPPING)) {
+            Log.i(TAG, "busy")
+            return
+        }
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            withContext(NonCancellable + io) {
+                mutex.withLock {
+                    store.setActive(false)
+                    val steps = StopSequence.steps(lockTaskActive(), leaveLockTask != null)
+                    StopSequence.run(
+                        steps = steps,
+                        policy = policy,
+                        self = self,
+                        leave = leaveLockTask?.let { leave -> { withContext(Dispatchers.Main) { leave() } } },
+                        applyOffPlan = { applyPlan(store.config(), active = false) },
+                        log = { log(it, t0) },
+                    )
+                }
+            }
+        } finally {
+            gate.end()
+            log("done", t0)
+        }
+    }
+
+    private fun lockTaskActive(): Boolean {
+        if (!policy.isDeviceOwner()) return false
+        val am = context.getSystemService(ActivityManager::class.java)
+        return am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+    }
+
+    private fun log(step: String, t0: Long) {
+        Log.i(TAG, "$step ${SystemClock.elapsedRealtime() - t0}")
     }
 
     /** Re-applies the plan for the current state, e.g. after a settings change (FR-015). */
@@ -98,7 +168,7 @@ class KioskController(
         if (!policy.isDeviceOwner()) return true
         if (!UpdatePolicy.mayRemoveOwner(kioskActive = store.state().active)) return false
         stop()
-        return mutex.withLock { policy.clearDeviceOwner() }
+        return mutex.withLock { withContext(io) { policy.clearDeviceOwner() } }
     }
 
     /** Is [key] set right now? Lets the updater lift the install block for one session. */
@@ -106,7 +176,7 @@ class KioskController(
 
     /** Sets or clears one restriction outside a plan; [reapply] restores the planned state. */
     suspend fun setUserRestriction(key: String, enabled: Boolean) = mutex.withLock {
-        if (policy.isDeviceOwner()) policy.setUserRestriction(key, enabled)
+        withContext(io) { if (policy.isDeviceOwner()) policy.setUserRestriction(key, enabled) }
     }
 
     /** Runs the boot decision once per boot (R4); safe to call from several entry points. */
@@ -146,8 +216,8 @@ class KioskController(
         store.setPreviousLauncher("${candidate.packageName}/${candidate.name}")
     }
 
-    private suspend fun applyPlan(config: KioskConfig, active: Boolean) {
-        if (!policy.isDeviceOwner()) return
+    private suspend fun applyPlan(config: KioskConfig, active: Boolean) = withContext(io) {
+        if (!policy.isDeviceOwner()) return@withContext
         val knoxReady = knox.isAvailable() &&
             store.knoxLicense.first().status == KnoxStatus.ACTIVE
         val plan = planner.plan(config, active, knoxReady, listOfNotNull(filePicker))
@@ -161,5 +231,9 @@ class KioskController(
                 store.setKnoxLicense(null, KnoxStatus.FAILED, "Knox refused the policy; license may have lapsed")
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "Bastion.Switch"
     }
 }

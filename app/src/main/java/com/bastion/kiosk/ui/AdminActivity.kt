@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +29,7 @@ import com.bastion.kiosk.config.ImportPreview
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.exit.ComboKeyService
 import com.bastion.kiosk.knox.KnoxStatus
+import com.bastion.kiosk.policy.KioskSwitch
 import com.bastion.kiosk.ui.admin.AdminActions
 import com.bastion.kiosk.ui.admin.AdminNav
 import com.bastion.kiosk.ui.admin.AdminNavState
@@ -52,7 +52,7 @@ import java.io.ByteArrayOutputStream
  * Admin screen: the admin home and its category pages (005 contracts/admin-navigation.md).
  * Behind the PIN while kiosk runs (FR-017).
  */
-class AdminActivity : ComponentActivity() {
+open class AdminActivity : ComponentActivity() {
     private val app by lazy { BastionApp.from(this) }
     private var comboOn by mutableStateOf(false)
     private var deviceOwner by mutableStateOf(false)
@@ -103,8 +103,10 @@ class AdminActivity : ComponentActivity() {
         }
 
         override fun start() {
+            if (switching()) return
             lifecycleScope.launch {
-                if (app.controller.start().isEmpty()) {
+                val problems = app.controller.start() ?: return@launch // busy: already showing progress
+                if (problems.isEmpty()) {
                     finish()
                 } else {
                     // Something changed behind the screen's back; show the live state again.
@@ -115,19 +117,20 @@ class AdminActivity : ComponentActivity() {
         }
 
         override fun stop() {
-            lifecycleScope.launch {
-                app.controller.stop()
+            if (switching()) return
+            // App scope: a rotation during the stop must not skip the lock below. This screen
+            // stays open on the admin home page (007 FR-003).
+            val leave = leaveAction()
+            app.scope.launch {
+                app.controller.stop(leave)
                 AdminSession.lock()
-                // Emptying the lock task allowlist makes Android close every task that was
-                // locked, this screen included. Open it again.
-                reopenedAt = SystemClock.elapsedRealtime()
-                open(applicationContext, unlocked = false)
             }
         }
 
         override fun backToKiosk() {
+            if (switching()) return
             AdminSession.lock()
-            finish()
+            KioskReturn.toKiosk(this@AdminActivity)
         }
 
         override fun export() = openFilePicker(Intent.ACTION_CREATE_DOCUMENT) { exportLauncher.launch(EXPORT_NAME) }
@@ -152,6 +155,7 @@ class AdminActivity : ComponentActivity() {
                     val hasPin by app.store.hasPin.collectAsState(initial = false)
                     val knox by app.store.knoxLicense.collectAsState(initial = null)
                     val updates by app.store.updateState.collectAsState(initial = null)
+                    val switching by app.controller.switching.collectAsState()
                     val navState = rememberAdminNav()
                     SideEffect { nav = navState }
                     val c = config
@@ -171,6 +175,7 @@ class AdminActivity : ComponentActivity() {
                             transferMessage = transferMessage,
                             pendingImport = pendingImport?.second,
                             ownerMessage = ownerMessage,
+                            switching = switching,
                         )
                         AdminNav(navState, ui, actions)
                     }
@@ -179,9 +184,23 @@ class AdminActivity : ComponentActivity() {
         }
     }
 
+    /** True while a start or stop runs; Start, Stop and Back to kiosk do nothing then (007 FR-005). */
+    private fun switching() = app.controller.switching.value != KioskSwitch.IDLE
+
+    /**
+     * How Stop kiosk leaves lock task without Android closing this screen (007 research R2).
+     * Only the session admin, which sits in the kiosk home's task, has one.
+     */
+    protected open fun leaveAction(): (suspend () -> Unit)? = null
+
+    /** Sends a locked admin back to the PIN while kiosk runs. */
+    protected open fun openPin() {
+        PinActivity.open(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Opened again (a fresh unlock, or Stop kiosk): start from the home.
+        // Opened again by a fresh unlock: start from the home.
         nav?.reset()
     }
 
@@ -192,7 +211,7 @@ class AdminActivity : ComponentActivity() {
         deviceOwner = app.controller.isDeviceOwner()
         lifecycleScope.launch {
             if (app.store.state().active && !AdminSession.isUnlocked()) {
-                PinActivity.open(this@AdminActivity)
+                openPin()
                 finish()
                 return@launch
             }
@@ -379,17 +398,6 @@ class AdminActivity : ComponentActivity() {
     companion object {
         private const val EXPORT_NAME = "bastion-config.txt"
         private val IMPORT_TYPES = arrayOf("text/plain", "application/octet-stream")
-
-        @Volatile private var reopenedAt = Long.MIN_VALUE
-
-        /**
-         * True just after Stop kiosk reopened this screen. The HOME screen then stays out of the
-         * way instead of opening the previous launcher on top of it.
-         */
-        fun reopenedAfterStop(): Boolean =
-            reopenedAt != Long.MIN_VALUE && SystemClock.elapsedRealtime() - reopenedAt < REOPEN_WINDOW_MS
-
-        private const val REOPEN_WINDOW_MS = 3_000L
 
         /** [unlocked] is trusted because only Bastion's own code can call this. */
         fun open(context: Context, unlocked: Boolean) {

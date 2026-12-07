@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.bastion.kiosk.ui.PinActivity
+import com.bastion.kiosk.ui.SessionPinActivity
 import android.content.Intent
 import com.bastion.kiosk.BastionApp
 import com.bastion.kiosk.config.KioskMode
@@ -43,7 +44,13 @@ class ComboKeyService : AccessibilityService() {
         return false
     }
 
-    private fun openPin() = PinActivity.open(this)
+    /** During a session the PIN opens in the kiosk home's task (007 research R3). */
+    private fun openPin() {
+        val app = BastionApp.from(this)
+        app.scope.launch {
+            if (app.store.state().active) SessionPinActivity.open(this@ComboKeyService) else PinActivity.open(this@ComboKeyService)
+        }
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit

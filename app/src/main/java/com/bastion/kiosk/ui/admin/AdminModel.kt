@@ -6,6 +6,7 @@ import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.config.KioskState
 import com.bastion.kiosk.config.KnoxLicense
+import com.bastion.kiosk.policy.KioskSwitch
 import com.bastion.kiosk.policy.StartProblem
 
 /** What the update rows show (004 contracts/update-ui.md). */
@@ -37,6 +38,8 @@ data class AdminUi(
     val transferMessage: TransferMessage?,
     val pendingImport: ImportPreview?,
     val ownerMessage: String?,
+    /** The running start or stop, if any (007 data-model.md KioskSwitch). */
+    val switching: KioskSwitch = KioskSwitch.IDLE,
 ) {
     /** Kiosk off and Bastion able to manage the device (004 FR-009a). */
     val manage: Boolean get() = !state.active && deviceOwner

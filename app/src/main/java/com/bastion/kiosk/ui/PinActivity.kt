@@ -73,7 +73,7 @@ import com.bastion.kiosk.ui.components.LightPreview
 import com.bastion.kiosk.ui.components.DarkPreviews
 
 /** PIN prompt (FR-008, FR-009). On success opens the admin screen; kiosk keeps running. */
-class PinActivity : ComponentActivity() {
+open class PinActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = BastionApp.from(this)
@@ -82,7 +82,7 @@ class PinActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     PinPad(
                         onSubmit = { pin -> check(app, pin) },
-                        onCancel = { finish() },
+                        onCancel = { cancel() },
                     )
                 }
             }
@@ -108,7 +108,17 @@ class PinActivity : ComponentActivity() {
 
     private fun unlocked() {
         AdminSession.unlock()
+        openAdmin()
+        finish()
+    }
+
+    /** Opens the admin screen after a correct PIN; the session entry keeps it in the kiosk task. */
+    protected open fun openAdmin() {
         AdminActivity.open(this, unlocked = true)
+    }
+
+    /** Cancel on the PIN pad. */
+    protected open fun cancel() {
         finish()
     }
 

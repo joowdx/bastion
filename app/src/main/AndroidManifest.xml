@@ -95,6 +95,17 @@
             android:excludeFromRecents="true"
             android:taskAffinity="com.bastion.kiosk.admin" />
 
+        <!-- 007 session entries: PIN and admin during kiosk, in the kiosk home's task (package
+             affinity, standard launch mode) so Bastion holds one locked task (research R3). -->
+        <activity
+            android:name=".ui.SessionPinActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
+        <activity
+            android:name=".ui.SessionAdminActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
+
         <!-- 003 self-provisioning (contracts/setup-flow-ui.md). -->
         <activity
             android:name=".ui.setup.SelfProvisionActivity"

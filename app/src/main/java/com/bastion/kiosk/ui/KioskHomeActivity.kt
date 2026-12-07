@@ -68,13 +68,21 @@ import com.bastion.kiosk.ui.components.DarkPreviews
 /**
  * Lock task root and HOME activity (R2, R4). Runs the boot decision, holds lock task, launches and
  * relaunches the pinned app, shows the multi-app grid, and forwards HOME when kiosk is off.
+ * During a session the PIN and admin screens open in this activity's task (007 research R3), so
+ * Bastion holds one locked task and Stop kiosk keeps the admin screen on top of this one.
  */
 class KioskHomeActivity : ComponentActivity() {
     private val app by lazy { BastionApp.from(this) }
     private val tracker = RelaunchTracker()
     private val exits by lazy { AppExits(this) }
     private var config by mutableStateOf<KioskConfig?>(null)
-    private var fallback by mutableStateOf<String?>(null)
+    private val fallbackState = mutableStateOf<String?>(null)
+    private var fallback: String?
+        get() = fallbackState.value
+        set(value) {
+            fallbackState.value = value
+            fallbackShowing = value != null
+        }
     private var launchedPinned = false
     private var launchedAt = 0L
     private var launchedAtWall = 0L
@@ -82,6 +90,7 @@ class KioskHomeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        fallbackShowing = false
         setContent {
             BastionTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -92,10 +101,10 @@ class KioskHomeActivity : ComponentActivity() {
                         message != null -> FallbackScreen(
                             message = message,
                             onRetry = { retry() },
-                            onAdmin = { PinActivity.open(this) },
+                            onAdmin = { SessionPinActivity.open(this) },
                         )
                         c.mode == KioskMode.MULTI_APP -> AppGrid(c.allowedPackages) { launch(it) }
-                        else -> StartingScreen { PinActivity.open(this) }
+                        else -> StartingScreen { SessionPinActivity.open(this) }
                     }
                 }
             }
@@ -210,10 +219,6 @@ class KioskHomeActivity : ComponentActivity() {
 
     /** Kiosk off: behave as a pass-through HOME (R4). */
     private fun forwardHome(previous: String?) {
-        if (AdminActivity.reopenedAfterStop()) {
-            finish()
-            return
-        }
         val target = previous?.let { ComponentName.unflattenFromString(it) }
         val intent = if (target != null) {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(target)
@@ -231,6 +236,10 @@ class KioskHomeActivity : ComponentActivity() {
             "The exit key combo stopped working. Tap the top-left corner 5 times to open the admin PIN."
 
         private const val EXTRA_COMBO_LOST = "combo_lost"
+
+        /** True while the fallback screen shows; [KioskReturn] then just finishes the session screen. */
+        @Volatile var fallbackShowing = false
+            private set
 
         fun open(context: Context, comboLost: Boolean = false) {
             context.startActivity(
@@ -267,7 +276,7 @@ private fun AppGrid(packages: List<String>, onLaunch: (String) -> Unit) {
     val apps by produceState<List<LaunchableApp>?>(null, packages) {
         value = withContext(Dispatchers.IO) { loadApps(context, packages) }
     }
-    AppGridContent(apps, onLaunch) { PinActivity.open(context) }
+    AppGridContent(apps, onLaunch) { SessionPinActivity.open(context) }
 }
 
 @Composable

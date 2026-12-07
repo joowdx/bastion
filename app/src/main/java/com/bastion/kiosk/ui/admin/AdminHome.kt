@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.bastion.kiosk.config.KioskMode
+import com.bastion.kiosk.policy.KioskSwitch
 import com.bastion.kiosk.policy.StartProblem
 import com.bastion.kiosk.ui.apps.AppLabels
 import com.bastion.kiosk.ui.components.BastionScaffold
@@ -64,7 +65,13 @@ fun AdminHome(
     onOpen: (AdminCategory) -> Unit,
 ) {
     val input = rememberSummaryInput(ui)
-    val active = ui.state.active
+    // Chosen from the switch first, so the bar and status don't flip partway through a switch
+    // (007 contracts/admin-ui.md): stop writes active = false first, start writes true early.
+    val active = when (ui.switching) {
+        KioskSwitch.STOPPING -> true
+        KioskSwitch.STARTING -> false
+        KioskSwitch.IDLE -> ui.state.active
+    }
     val problems = ui.liveProblems
 
     BastionScaffold(
@@ -75,12 +82,20 @@ fun AdminHome(
         bottomBar = when {
             active -> ({
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TonalButton("Back to kiosk", actions::backToKiosk, Modifier.weight(1f))
-                    DestructiveButton("Stop kiosk", actions::stop, Modifier.weight(1f))
+                    val stopping = ui.switching == KioskSwitch.STOPPING
+                    TonalButton("Back to kiosk", actions::backToKiosk, Modifier.weight(1f), enabled = !stopping)
+                    DestructiveButton(
+                        "Stop kiosk", actions::stop, Modifier.weight(1f),
+                        busy = stopping, busyLabel = "Stopping kiosk",
+                    )
                 }
             })
             ui.deviceOwner -> ({
-                PrimaryButton("Start kiosk", actions::start, Modifier.fillMaxWidth(), enabled = problems.isEmpty())
+                PrimaryButton(
+                    "Start kiosk", actions::start, Modifier.fillMaxWidth(),
+                    enabled = problems.isEmpty(),
+                    busy = ui.switching == KioskSwitch.STARTING, busyLabel = "Starting kiosk",
+                )
             })
             else -> null
         },
@@ -154,3 +169,15 @@ private fun AdminHomeNotOwnerDark() = PreviewTheme(true) { AdminHome(PreviewAdmi
 
 @LightPreview @Composable
 private fun AdminHomeNotOwnerLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.notOwner, PreviewAdmin.actions, null) {} }
+
+@DarkPreviews @Composable
+private fun AdminHomeStartingDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.starting, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeStartingLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.starting, PreviewAdmin.actions, null) {} }
+
+@DarkPreviews @Composable
+private fun AdminHomeStoppingDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.stopping, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeStoppingLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.stopping, PreviewAdmin.actions, null) {} }
