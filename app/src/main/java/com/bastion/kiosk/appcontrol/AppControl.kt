@@ -67,7 +67,10 @@ class AppControl(
         findPort = { ports.connectPort() },
         onWifi = ::onWifi,
         scheduleDebuggingOff = ::scheduleDebuggingOff,
-        onPhase = { _phase.value = it },
+        onPhase = {
+            if (_phase.value != it) Log.i(TAG, "phase $it")
+            _phase.value = it
+        },
     )
 
     /** data-model.md AppControlSetup, derived now. */
@@ -125,6 +128,7 @@ class AppControl(
             dirty = false
             withContext(Dispatchers.IO) { runner.run(inputs()) }
         }
+        Log.i(TAG, "run done: ${status?.let { "${it.lastKind} failure=${it.failure} owed=${it.owed}" } ?: "nothing to do"}")
         if (dirty) schedule("changed during run")
         return status != null && shouldRetry(status)
     }

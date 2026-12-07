@@ -38,6 +38,17 @@ socket. It extends [003's list](../../003-self-provisioning/contracts/adb-comman
   after it. They are retried on the next run (FR-017).
 - `ps` and `pm grant` always run on their own, never in a batch.
 
+## End marker
+
+- Every shell command Bastion sends, a batch or a single command, ends with a fixed
+  `; echo @@END`. Bastion reads until a whole `@@END` line arrives and never reads again.
+- Why: libadb 3.1.1 `AdbStream.read()` hangs when adbd's close arrives while output is still
+  queued. The close is only marked pending, and once the queue drains the next read waits
+  forever. This stalled v0.8.0 at "Quieting apps…: reading apps".
+- A stream that ends without `@@END` returns what arrived, so a batch's missing markers fail
+  its later commands as above.
+- Reads still run interruptibly, so the run's 45 s timeout ends a read that never returns.
+
 ## Settings Bastion writes itself (no adb, `WRITE_SECURE_SETTINGS`)
 
 | Setting (Global) | Values | Rule |

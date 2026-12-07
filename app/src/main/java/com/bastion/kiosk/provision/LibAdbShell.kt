@@ -8,7 +8,6 @@ import io.github.muntashirakon.adb.AdbPairingRequiredException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -84,29 +83,22 @@ class LibAdbShell(keys: () -> AdbKeys) : AdbShell {
         return batch.split(runShell(batch.render()))
     }
 
-    /** [shell] has already passed [checkedShell] (or is a batch of commands that each did). */
-    private suspend fun runShell(shell: String): String = withContext(Dispatchers.IO) {
-        try {
-            manager.openStream("shell:$shell").use { stream ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                while (true) {
-                    // libadb drains queued data first, then reports the remote close either
-                    // as -1 or as IOException("Stream closed."); both mean end of output.
-                    val n = try {
-                        stream.read(buf, 0, buf.size)
-                    } catch (e: IOException) {
-                        if (stream.isClosed) -1 else throw e
-                    }
-                    if (n < 0) break
-                    out.write(buf, 0, n)
+    /**
+     * [shell] has already passed [checkedShell] (or is a batch of commands that each did). The
+     * output is read up to the fixed end marker, never to the stream's close, which libadb can
+     * miss ([ShellOutput]). The read is also interruptible, so a run's timeout or a stopped job
+     * still ends it if adbd stops answering ([interruptibleIo]).
+     */
+    private suspend fun runShell(shell: String): String = interruptibleIo(wrap = ::ConnectionLost) {
+        manager.openStream("shell:${ShellOutput.command(shell)}").use { stream ->
+            ShellOutput.readUntilEnd { buf ->
+                // A close before the marker arrives as -1 or IOException("Stream closed.").
+                try {
+                    stream.read(buf, 0, buf.size)
+                } catch (e: IOException) {
+                    if (stream.isClosed) -1 else throw e
                 }
-                out.toString(Charsets.UTF_8.name())
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            throw ConnectionLost(e)
         }
     }
 
