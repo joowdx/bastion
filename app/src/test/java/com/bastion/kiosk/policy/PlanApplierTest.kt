@@ -57,10 +57,11 @@ class PlanApplierTest {
         assertEquals(a.features, b.features)
     }
 
-    @Test fun alwaysKioskKeepsBastionHomeWhenOff() {
+    @Test fun offPlanReleasesHomeEvenForAlwaysKiosk() {
         val fake = FakeKioskPolicy()
+        fake.home = true
         PlanApplier.apply(fake, planner.plan(allOn.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), active = false))
-        assertTrue(fake.home)
+        assertFalse(fake.home)
     }
 
     // --- 009 T012 ---

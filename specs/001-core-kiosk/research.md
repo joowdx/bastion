@@ -42,6 +42,10 @@
 - **Rationale**: HOME is the first activity Android shows after boot, so the decision runs
   before any other app is reachable (FR-012) even if the broadcast is late.
 - **Alternatives**: `BOOT_COMPLETED` only (leaves a window where the normal launcher is usable).
+- **Amended 2026-12-07 (owner's choice)**: Bastion is the persistent HOME only while kiosk is on.
+  While kiosk was off, every app close went through `KioskHomeActivity` and its forward, which
+  drops the system's close-to-home animation. With "Always kiosk", the normal launcher now shows
+  for a few seconds after a reboot, until the `BOOT_COMPLETED` receiver starts kiosk.
 
 ## R5. Admin exit key combo
 

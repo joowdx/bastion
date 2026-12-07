@@ -1,6 +1,5 @@
 package com.bastion.kiosk.policy
 
-import com.bastion.kiosk.config.BootBehavior
 import com.bastion.kiosk.config.KioskConfig
 
 /**
@@ -25,7 +24,6 @@ class KioskPlanner(
     ): PolicyPlan {
         val managed = managedRestrictions(config)
         val always = alwaysRestrictions(config)
-        val bastionIsHome = active || config.bootBehavior == BootBehavior.ALWAYS_KIOSK
 
         if (!active) {
             return PolicyPlan(
@@ -36,7 +34,8 @@ class KioskPlanner(
                 restrictionsOff = ALL_MANAGED - always,
                 cameraDisabled = false,
                 stayOnWhilePluggedIn = false,
-                bastionIsHome = bastionIsHome,
+                // Home only while kiosk runs: a Home hop through Bastion drops the close animation.
+                bastionIsHome = false,
                 knox = KnoxPlan(),
                 permissionsReleased = config.cleanPackages(selfPackage),
             )

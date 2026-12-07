@@ -112,8 +112,9 @@ class KioskPlannerTest {
         }
     }
 
-    @Test fun `bastion stays home while off only for always-kiosk boot`() {
-        assertTrue(planner.plan(single.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), false).bastionIsHome)
+    @Test fun `bastion is home only while kiosk runs`() {
+        assertTrue(planner.plan(single.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), true).bastionIsHome)
+        assertFalse(planner.plan(single.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), false).bastionIsHome)
         assertFalse(planner.plan(single.copy(bootBehavior = BootBehavior.RESTORE_PREVIOUS), false).bastionIsHome)
         assertFalse(planner.plan(single.copy(bootBehavior = BootBehavior.OFF), false).bastionIsHome)
     }
