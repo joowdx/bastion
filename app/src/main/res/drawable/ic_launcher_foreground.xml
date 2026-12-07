@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A simple tower with battlements. -->
+<!-- Launcher foreground: the ic_rook path in white inside the 66 dp safe zone. The gate is a cut-out, so the green background shows through. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M36,34h8v6h6v-6h8v6h6v-6h8v16h-4v26h-28v-26h-4z" />
-    <path
-        android:fillColor="#2F6F5E"
-        android:pathData="M50,64a4,4 0,0 1,8 0v12h-8z" />
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M34,28h9v6h6v-6h10v6h6v-6h9v10L70,42L68,66h3v6h3v8H34v-8h3v-6h3L38,42L34,38Z M49,72V62A5,5 0,0 1,59,62V72Z" />
 </vector>

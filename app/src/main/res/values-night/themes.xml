@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bastion_window">#FF0E1110</color>
+
+    <style name="Theme.Bastion" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bastion_window</item>
+        <item name="android:colorBackground">@color/bastion_window</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

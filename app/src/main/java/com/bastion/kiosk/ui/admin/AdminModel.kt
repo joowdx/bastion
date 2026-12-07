@@ -1,0 +1,79 @@
+package com.bastion.kiosk.ui.admin
+
+import com.bastion.kiosk.auth.PinGate
+import com.bastion.kiosk.config.ImportPreview
+import com.bastion.kiosk.config.KioskConfig
+import com.bastion.kiosk.config.KioskMode
+import com.bastion.kiosk.config.KioskState
+import com.bastion.kiosk.config.KnoxLicense
+import com.bastion.kiosk.policy.StartProblem
+
+/** What the update rows show (004 contracts/update-ui.md). */
+data class UpdateUi(
+    val latestVersion: String? = null,
+    val latestNotes: String? = null,
+    val checking: Boolean = false,
+    val checkResult: String? = null,
+    val progress: String? = null,
+    /** 0–100 while downloading; null when the progress has no percentage. */
+    val progressPercent: Int? = null,
+    val error: String? = null,
+)
+
+/** Result line shown under Export / Import (002 FR-014). */
+data class TransferMessage(val text: String, val isError: Boolean = false)
+
+/** Everything the admin home and pages read; built by AdminActivity. */
+data class AdminUi(
+    val config: KioskConfig,
+    val state: KioskState,
+    val hasPin: Boolean,
+    val knox: KnoxLicense,
+    val knoxAvailable: Boolean,
+    val deviceOwner: Boolean,
+    val comboOn: Boolean,
+    val selfPackage: String,
+    val update: UpdateUi,
+    val transferMessage: TransferMessage?,
+    val pendingImport: ImportPreview?,
+    val ownerMessage: String?,
+) {
+    /** Kiosk off and Bastion able to manage the device (004 FR-009a). */
+    val manage: Boolean get() = !state.active && deviceOwner
+
+    /** The same checks as KioskController.startProblems, read live from the screen's state. */
+    val liveProblems: List<StartProblem>
+        get() = buildList {
+            if (!deviceOwner) add(StartProblem.NOT_DEVICE_OWNER)
+            if (!hasPin) add(StartProblem.NO_PIN)
+            if (!config.hasRequiredApps(selfPackage)) add(StartProblem.NO_APPS)
+            if (config.mode == KioskMode.SINGLE_APP && !comboOn) add(StartProblem.COMBO_SERVICE_OFF)
+        }
+}
+
+/** What the admin screens can ask AdminActivity to do. Every callback keeps its v0.5.0 behaviour. */
+interface AdminActions {
+    fun change(transform: (KioskConfig) -> KioskConfig)
+    fun setPin(pin: String)
+    fun openAccessibility()
+    fun openSelfProvision()
+    fun start()
+    fun stop()
+    fun backToKiosk()
+    fun export()
+    fun import()
+    fun confirmImport()
+    fun cancelImport()
+    suspend fun verifyPin(pin: String): PinGate.Result
+    fun checkUpdates()
+    fun install()
+    fun removeOwner()
+    fun activateKnox(key: String)
+}
+
+fun StartProblem.message() = when (this) {
+    StartProblem.NOT_DEVICE_OWNER -> "Bastion must be the device owner."
+    StartProblem.NO_PIN -> "Set an admin PIN first."
+    StartProblem.NO_APPS -> "Choose the app(s) for kiosk mode."
+    StartProblem.COMBO_SERVICE_OFF -> "Turn on the exit key combo in Accessibility settings."
+}

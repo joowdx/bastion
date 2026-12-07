@@ -170,6 +170,7 @@ class KioskConfigStore(private val context: Context) {
             blockEdgeAndTaskManager = this[K.X_EDGE] ?: true,
             blockPowerOff = this[K.X_POWER] ?: false,
         ),
+        appearance = enumOr(this[K.APPEARANCE], Appearance.SYSTEM),
     )
 
     private fun androidx.datastore.preferences.core.MutablePreferences.putConfig(c: KioskConfig) {
@@ -178,6 +179,7 @@ class KioskConfigStore(private val context: Context) {
         this[K.FULL_SCREEN] = c.fullScreen
         this[K.STATUS_BAR] = c.statusBar
         this[K.BOOT] = c.bootBehavior.name
+        this[K.APPEARANCE] = c.appearance.name
         with(c.hardening) {
             this@putConfig[K.H_SAFE_BOOT] = blockSafeBoot
             this@putConfig[K.H_FACTORY_RESET] = blockFactoryReset
@@ -220,6 +222,7 @@ class KioskConfigStore(private val context: Context) {
         val FULL_SCREEN = booleanPreferencesKey("full_screen")
         val STATUS_BAR = booleanPreferencesKey("status_bar")
         val BOOT = stringPreferencesKey("boot_behavior")
+        val APPEARANCE = stringPreferencesKey("appearance")
         val H_SAFE_BOOT = booleanPreferencesKey("h_safe_boot")
         val H_FACTORY_RESET = booleanPreferencesKey("h_factory_reset")
         val H_SCREEN_ON = booleanPreferencesKey("h_keep_screen_on")

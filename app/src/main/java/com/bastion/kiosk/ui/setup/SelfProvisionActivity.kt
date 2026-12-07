@@ -13,20 +13,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,9 +30,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.bastion.kiosk.BastionApp
+import com.bastion.kiosk.R
 import com.bastion.kiosk.provision.PairingNotification
 import com.bastion.kiosk.provision.SelfProvisionSession
 import com.bastion.kiosk.provision.SettingsShortcut
@@ -47,7 +47,20 @@ import com.bastion.kiosk.provision.SetupState
 import com.bastion.kiosk.provision.SetupStep
 import com.bastion.kiosk.provision.text
 import com.bastion.kiosk.ui.AdminActivity
+import com.bastion.kiosk.ui.components.BastionScaffold
+import com.bastion.kiosk.ui.components.Group
+import com.bastion.kiosk.ui.components.GroupContent
+import com.bastion.kiosk.ui.components.PrimaryButton
+import com.bastion.kiosk.ui.components.StatusRow
+import com.bastion.kiosk.ui.components.TextAction
+import com.bastion.kiosk.ui.components.TonalButton
 import com.bastion.kiosk.ui.theme.BastionTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.bastion.kiosk.provision.FailureText
+import com.bastion.kiosk.ui.components.DarkPreviews
+import com.bastion.kiosk.ui.components.LightPreview
+import com.bastion.kiosk.ui.components.PreviewTheme
 import kotlinx.coroutines.launch
 
 /** "Set up without a computer" (contracts/setup-flow-ui.md). Android 11+ only (research R8). */
@@ -79,13 +92,7 @@ class SelfProvisionActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     val state by session.state.collectAsState()
                     LaunchedEffect(state.step) { onStep(state.step) }
-                    Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text("Set up without a computer", style = MaterialTheme.typography.headlineSmall)
-                        Content(state)
-                    }
+                    Screen(state)
                 }
             }
         }
@@ -178,130 +185,244 @@ class SelfProvisionActivity : ComponentActivity() {
         runCatching { startActivity(shortcut.intent(this)) }
     }
 
+    private val callbacks by lazy {
+        SetupCallbacks(
+            onReady = ::onReady,
+            onOpen = ::open,
+            onRetry = ::retry,
+            onCancel = ::cancel,
+            onShowNotification = { PairingNotification.showPrompt(this) },
+            onContinue = {
+                AdminActivity.open(this, unlocked = false)
+                finish()
+            },
+        )
+    }
+
     @Composable
-    private fun Content(state: SetupState) {
-        when (state.step) {
-            SetupStep.Prepare -> Prepare()
-            SetupStep.Pair -> Pairing()
+    private fun Screen(state: SetupState) {
+        SetupScreen(state.step, state.failure, PrepareChecks(wifi, developerOptions, wirelessDebugging), callbacks)
+    }
+}
+
+/** The live Prepare checks; [wirelessDebugging] is null while it is being checked. */
+data class PrepareChecks(val wifi: Boolean, val developerOptions: Boolean, val wirelessDebugging: Boolean?)
+
+/** What the setup screens can ask SelfProvisionActivity to do; each keeps its 003 behaviour. */
+class SetupCallbacks(
+    val onReady: () -> Unit,
+    val onOpen: (SettingsShortcut) -> Unit,
+    val onRetry: (SetupFailure) -> Unit,
+    val onCancel: () -> Unit,
+    val onShowNotification: () -> Unit,
+    val onContinue: () -> Unit,
+)
+
+/**
+ * One step of the flow (research R10; FR-029): the step name as the title, "Step N of 5" as the
+ * status line, the step's main action in the bottom bar with Cancel beside it.
+ */
+@Composable
+fun SetupScreen(step: SetupStep, failure: SetupFailure?, checks: PrepareChecks, on: SetupCallbacks) {
+    if (step == SetupStep.Cancelled) return
+    val number = SetupSteps.indexOf(step)
+    val failedText = failure?.text(LocalContext.current)
+    BastionScaffold(
+        title = when (step) {
+            SetupStep.Prepare -> "Get ready"
+            SetupStep.Pair -> "Pair this device"
+            SetupStep.Connect -> "Connect"
+            SetupStep.Check -> "Check the device"
+            SetupStep.Provision -> "Become device owner"
+            SetupStep.Done -> "Bastion is set up"
+            SetupStep.Failed -> failedText?.title ?: "Setup stopped"
+            SetupStep.Cancelled -> ""
+        },
+        status = number?.let { "Step $it of ${SetupSteps.TOTAL}" },
+        statusColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        leading = when (step) {
+            SetupStep.Done -> ({ EndIcon(R.drawable.ic_done, MaterialTheme.colorScheme.primary) })
+            SetupStep.Failed -> ({ EndIcon(R.drawable.ic_failed, MaterialTheme.colorScheme.error) })
+            else -> null
+        },
+        bottomBar = { BottomActions(step, failure, checks.wifi, on) },
+    ) {
+        when (step) {
+            SetupStep.Prepare -> Prepare(checks, on)
+            SetupStep.Pair -> Pairing(on)
             SetupStep.Connect -> Progress("Connecting to this device…")
             SetupStep.Check -> Progress("Checking the device…")
             SetupStep.Provision -> Progress("Becoming device owner…")
             SetupStep.Done -> Done()
-            SetupStep.Failed -> state.failure?.let { Failed(it) }
+            SetupStep.Failed -> failedText?.let { Failed(it, on) }
             SetupStep.Cancelled -> Unit
         }
     }
+}
 
-    @Composable
-    private fun Prepare() {
-        Text("Bastion will turn on device owner using this device's own Wireless debugging.")
-        Item(null, "No accounts on the device (Bastion checks this when it connects)") {
-            OutlinedButton(onClick = { open(SettingsShortcut.Accounts) }) { Text("Accounts") }
-        }
-        Item(wifi, if (wifi) "Wi-Fi connected" else "Connect to Wi-Fi") {
-            if (!wifi) OutlinedButton(onClick = { open(SettingsShortcut.Wifi) }) { Text("Wi-Fi") }
-        }
-        Item(
-            developerOptions,
-            if (developerOptions) "Developer options on"
-            else "Turn on Developer options: Settings → About → tap Build number 7 times",
-        ) {
-            if (!developerOptions) OutlinedButton(onClick = { open(SettingsShortcut.Settings) }) { Text("Settings") }
-        }
-        Item(
-            wirelessDebugging,
-            when (wirelessDebugging) {
-                true -> "Wireless debugging on"
-                false -> "Turn on Developer options → Wireless debugging"
-                null -> "Checking Wireless debugging…"
-            },
-        ) {
-            if (wirelessDebugging == false && developerOptions) {
-                OutlinedButton(onClick = { open(SettingsShortcut.Developer) }) { Text("Developer options") }
-            }
-        }
-        Text(
-            "If Android asks \"Allow wireless debugging on this network?\", choose Allow.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = ::onReady, enabled = wifi) { Text("I'm ready") }
-            TextButton(onClick = ::cancel) { Text("Cancel") }
-        }
+@Composable
+private fun EndIcon(icon: Int, tint: Color) {
+    Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(48.dp).padding(bottom = 8.dp))
+}
+
+@Composable
+private fun BottomActions(step: SetupStep, failure: SetupFailure?, wifi: Boolean, on: SetupCallbacks) {
+    val primary: Pair<String, () -> Unit>? = when (step) {
+        SetupStep.Prepare -> "I'm ready" to on.onReady
+        SetupStep.Pair -> "Open Developer options" to { on.onOpen(SettingsShortcut.Developer) }
+        SetupStep.Done -> "Continue" to on.onContinue
+        SetupStep.Failed -> failure?.let { f -> "Try again" to { on.onRetry(f) } }
+        else -> null
     }
-
-    @Composable
-    private fun Pairing() {
-        Text(
-            "Open Wireless debugging → Pair device with pairing code. Then pull down the " +
-                "notification and type the six-digit code there. Don't close the pairing dialog.",
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { open(SettingsShortcut.Developer) }) { Text("Open Developer options") }
-            OutlinedButton(onClick = { PairingNotification.showPrompt(this@SelfProvisionActivity) }) {
-                Text("Show notification")
-            }
-        }
-        TextButton(onClick = ::cancel) { Text("Cancel") }
-    }
-
-    @Composable
-    private fun Progress(label: String) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator()
-            Spacer(Modifier.width(16.dp))
-            Text(label)
-        }
-        TextButton(onClick = ::cancel) { Text("Cancel") }
-    }
-
-    @Composable
-    private fun Done() {
-        Text("Bastion is now the device owner.", style = MaterialTheme.typography.titleMedium)
-        Text("You can turn off Wireless debugging and add your accounts back.")
-        Button(onClick = {
-            AdminActivity.open(this@SelfProvisionActivity, unlocked = false)
-            finish()
-        }) { Text("Continue") }
-    }
-
-    @Composable
-    private fun Failed(failure: SetupFailure) {
-        val text = failure.text(this)
-        Text(text.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-        Text(text.body)
-        text.shortcut?.let { shortcut ->
-            OutlinedButton(onClick = { open(shortcut) }) { Text(shortcutLabel(shortcut)) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { retry(failure) }) { Text("Try again") }
-            TextButton(onClick = ::cancel) { Text("Cancel") }
-        }
-    }
-
-    private fun shortcutLabel(shortcut: SettingsShortcut) = when (shortcut) {
-        SettingsShortcut.Accounts -> "Open Accounts"
-        SettingsShortcut.Wifi -> "Open Wi-Fi settings"
-        SettingsShortcut.Developer -> "Open Developer options"
-        SettingsShortcut.Notifications -> "Open notification settings"
-        SettingsShortcut.Settings -> "Open Settings"
-    }
-
-    /** One checklist row; [done] null means a reminder or a check still running. */
-    @Composable
-    private fun Item(done: Boolean?, label: String, action: @Composable () -> Unit = {}) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when (done) { true -> "✓"; false -> "•"; null -> "○" },
-                color = when (done) {
-                    true -> MaterialTheme.colorScheme.primary
-                    false -> MaterialTheme.colorScheme.error
-                    null -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(label, Modifier.weight(1f))
-            action()
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (step != SetupStep.Done) TextAction("Cancel", on.onCancel)
+        primary?.let { (label, action) ->
+            PrimaryButton(label, action, Modifier.weight(1f), enabled = step != SetupStep.Prepare || wifi)
         }
     }
 }
+
+@Composable
+private fun Prepare(checks: PrepareChecks, on: SetupCallbacks) {
+    val (wifi, developerOptions, wirelessDebugging) = checks
+    Text(
+        "Bastion will turn on device owner using this device's own Wireless debugging.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
+    Group(
+        header = "Before you start",
+        footer = "If Android asks \"Allow wireless debugging on this network?\", choose Allow.",
+    ) {
+        StatusRow(
+            title = "No accounts on the device",
+            summary = "Bastion checks this when it connects",
+            done = false,
+            actionLabel = "Accounts",
+            onAction = { on.onOpen(SettingsShortcut.Accounts) },
+        )
+        StatusRow(
+            title = if (wifi) "Wi-Fi connected" else "Connect to Wi-Fi",
+            done = wifi,
+            actionLabel = if (wifi) null else "Wi-Fi",
+            onAction = { on.onOpen(SettingsShortcut.Wifi) },
+        )
+        StatusRow(
+            title = if (developerOptions) "Developer options on" else "Turn on Developer options",
+            summary = if (developerOptions) null else "Settings → About → tap Build number 7 times",
+            done = developerOptions,
+            actionLabel = if (developerOptions) null else "Settings",
+            onAction = { on.onOpen(SettingsShortcut.Settings) },
+        )
+        StatusRow(
+            title = when (wirelessDebugging) {
+                true -> "Wireless debugging on"
+                false -> "Turn on Wireless debugging"
+                null -> "Checking Wireless debugging…"
+            },
+            summary = if (wirelessDebugging == false) "Developer options → Wireless debugging" else null,
+            done = wirelessDebugging == true,
+            actionLabel = if (wirelessDebugging == false && developerOptions) "Developer options" else null,
+            onAction = { on.onOpen(SettingsShortcut.Developer) },
+        )
+    }
+}
+
+@Composable
+private fun Pairing(on: SetupCallbacks) {
+    Group {
+        GroupContent {
+            Column {
+                Text(
+                    "Open Wireless debugging → Pair device with pairing code. Then pull down the " +
+                        "notification and type the six-digit code there. Don't close the pairing dialog.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                TonalButton("Show notification", on.onShowNotification, Modifier.padding(top = 12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Progress(label: String) {
+    Group {
+        GroupContent {
+            Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Done() {
+    Group {
+        GroupContent {
+            Column {
+                Text(
+                    "Bastion is now the device owner.",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    "You can turn off Wireless debugging and add your accounts back.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Failed(text: FailureText, on: SetupCallbacks) {
+    Group {
+        GroupContent {
+            Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                Text(text.body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+                text.shortcut?.let { shortcut ->
+                    TonalButton(shortcutLabel(shortcut), { on.onOpen(shortcut) }, Modifier.padding(top = 12.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun shortcutLabel(shortcut: SettingsShortcut) = when (shortcut) {
+    SettingsShortcut.Accounts -> "Open Accounts"
+    SettingsShortcut.Wifi -> "Open Wi-Fi settings"
+    SettingsShortcut.Developer -> "Open Developer options"
+    SettingsShortcut.Notifications -> "Open notification settings"
+    SettingsShortcut.Settings -> "Open Settings"
+}
+
+private val previewCallbacks = SetupCallbacks({}, {}, {}, {}, {}, {})
+private val previewChecks = PrepareChecks(wifi = true, developerOptions = true, wirelessDebugging = false)
+
+@Composable
+private fun SetupPreview(dark: Boolean, step: SetupStep, failure: SetupFailure? = null) =
+    PreviewTheme(dark) { SetupScreen(step, failure, previewChecks, previewCallbacks) }
+
+@DarkPreviews @Composable private fun PrepareDark() = SetupPreview(true, SetupStep.Prepare)
+@LightPreview @Composable private fun PrepareLight() = SetupPreview(false, SetupStep.Prepare)
+@DarkPreviews @Composable private fun PairDark() = SetupPreview(true, SetupStep.Pair)
+@LightPreview @Composable private fun PairLight() = SetupPreview(false, SetupStep.Pair)
+@DarkPreviews @Composable private fun ConnectDark() = SetupPreview(true, SetupStep.Connect)
+@LightPreview @Composable private fun ConnectLight() = SetupPreview(false, SetupStep.Connect)
+@DarkPreviews @Composable private fun CheckDark() = SetupPreview(true, SetupStep.Check)
+@LightPreview @Composable private fun CheckLight() = SetupPreview(false, SetupStep.Check)
+@DarkPreviews @Composable private fun ProvisionDark() = SetupPreview(true, SetupStep.Provision)
+@LightPreview @Composable private fun ProvisionLight() = SetupPreview(false, SetupStep.Provision)
+@DarkPreviews @Composable private fun DoneDark() = SetupPreview(true, SetupStep.Done)
+@LightPreview @Composable private fun DoneLight() = SetupPreview(false, SetupStep.Done)
+@DarkPreviews @Composable private fun FailedDark() = SetupPreview(true, SetupStep.Failed, SetupFailure.NoWifi)
+@LightPreview @Composable private fun FailedLight() = SetupPreview(false, SetupStep.Failed, SetupFailure.NoWifi)

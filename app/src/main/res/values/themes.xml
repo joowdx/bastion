@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window colours match the palette background so no white flash shows before Compose draws
+         (research R6). Keep in step with ui/theme/Palette.kt. -->
+    <color name="bastion_window">#FFF1F4F2</color>
+
+    <style name="Theme.Bastion" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bastion_window</item>
+        <item name="android:colorBackground">@color/bastion_window</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

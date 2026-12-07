@@ -1,36 +1,34 @@
 package com.bastion.kiosk.ui.setup
 
-import android.content.Intent
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bastion.kiosk.auth.PinGate
+import com.bastion.kiosk.ui.components.BottomDialog
+import com.bastion.kiosk.ui.components.DialogButton
+import com.bastion.kiosk.ui.components.Group
+import com.bastion.kiosk.ui.components.GroupContent
+import com.bastion.kiosk.ui.components.PrimaryButton
+import com.bastion.kiosk.ui.components.StatusRow
+import com.bastion.kiosk.ui.theme.BastionShapes
 
 const val PROVISION_COMMAND = "adb shell dpm set-device-owner com.bastion.kiosk/.admin.BastionAdminReceiver"
 
@@ -42,97 +40,121 @@ const val GRANT_EXIT_INFO_COMMAND = "adb shell pm grant com.bastion.kiosk androi
  * On Android 11+ it also offers setup without a computer (003 FR-001, research R8).
  */
 @Composable
-fun NotDeviceOwnerCard() {
-    val context = LocalContext.current
-    Card(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Bastion is not the device owner", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Kiosk mode needs device owner rights. On a device with no accounts added, connect " +
-                    "USB debugging and run:",
-                Modifier.padding(vertical = 8.dp),
-            )
-            SelectionContainer { Text(PROVISION_COMMAND, fontFamily = FontFamily.Monospace) }
-            Text(
-                "Then, so Bastion can tell a crash of the kiosk app from a normal close:",
-                Modifier.padding(vertical = 8.dp),
-            )
-            SelectionContainer { Text(GRANT_EXIT_INFO_COMMAND, fontFamily = FontFamily.Monospace) }
-            if (Build.VERSION.SDK_INT >= 30) {
-                Text("No computer? Bastion can use this device's Wireless debugging instead.", Modifier.padding(top = 12.dp))
-                Button(
-                    onClick = { context.startActivity(Intent(context, SelfProvisionActivity::class.java)) },
-                    modifier = Modifier.padding(top = 8.dp),
-                ) { Text("Set up without a computer") }
-            }
-        }
-    }
-}
-
-/** Setup checklist: PIN, apps, exit key combo service (FR-008a). */
-@Composable
-fun SetupChecklist(
-    hasPin: Boolean,
-    hasApps: Boolean,
-    comboNeeded: Boolean,
-    comboOn: Boolean,
-    onSetPin: (String) -> Unit,
-    onOpenAccessibility: () -> Unit,
-) {
-    var pinDialog by remember { mutableStateOf(false) }
-    Column(Modifier.padding(top = 16.dp)) {
-        CheckRow(hasPin, if (hasPin) "Admin PIN set" else "Set an admin PIN") {
-            OutlinedButton(onClick = { pinDialog = true }) { Text(if (hasPin) "Change" else "Set PIN") }
-        }
-        CheckRow(hasApps, if (hasApps) "Apps chosen" else "Choose the kiosk app(s) below")
-        if (comboNeeded) {
-            CheckRow(comboOn, if (comboOn) "Exit key combo on" else "Turn on the exit key combo (Vol+ and Vol− for 3 s)") {
-                if (!comboOn) OutlinedButton(onClick = onOpenAccessibility) { Text("Open settings") }
-            }
-        }
-    }
-    if (pinDialog) {
-        PinDialog(onDismiss = { pinDialog = false }, onSave = { pinDialog = false; onSetPin(it) })
-    }
-}
-
-@Composable
-private fun CheckRow(done: Boolean, text: String, action: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (done) "✓" else "•", color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-        Spacer(Modifier.width(12.dp))
-        Text(text, Modifier.weight(1f))
-        action()
-    }
-}
-
-@Composable
-private fun PinDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var pin by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    val valid = PinGate.isValidPin(pin) && pin == confirm
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Admin PIN") },
-        text = {
+fun NotDeviceOwnerCard(onSelfProvision: () -> Unit) {
+    Group(header = "Set up Bastion") {
+        GroupContent {
             Column {
-                Text("4 to 8 digits.")
-                listOf("PIN" to pin, "Repeat PIN" to confirm).forEachIndexed { i, (label, value) ->
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = { v ->
-                            val digits = v.filter(Char::isDigit).take(8)
-                            if (i == 0) pin = digits else confirm = digits
-                        },
-                        label = { Text(label) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                Text(
+                    "Bastion is not the device owner",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Body(
+                    "Kiosk mode needs device owner rights. On a device with no accounts added, connect " +
+                        "USB debugging and run:",
+                )
+                Command(PROVISION_COMMAND)
+                Body("Then, so Bastion can tell a crash of the kiosk app from a normal close:")
+                Command(GRANT_EXIT_INFO_COMMAND)
+                if (Build.VERSION.SDK_INT >= 30) {
+                    Body("No computer? Bastion can use this device's Wireless debugging instead.")
+                    PrimaryButton(
+                        "Set up without a computer",
+                        onSelfProvision,
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
                     )
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { onSave(pin) }, enabled = valid) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        }
+    }
+}
+
+@Composable
+private fun Body(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
     )
+}
+
+@Composable
+private fun Command(text: String) {
+    SelectionContainer(
+        Modifier
+            .fillMaxWidth()
+            .clip(BastionShapes.IconContainer)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(12.dp),
+    ) {
+        Text(text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * The unfinished setup items (FR-008a): admin PIN and, in single-app mode, the exit key combo.
+ * Shown on the admin home only while one is not done; each row opens Kiosk → Exit
+ * (contracts/admin-navigation.md).
+ */
+@Composable
+fun SetupChecklist(
+    hasPin: Boolean,
+    comboNeeded: Boolean,
+    comboOn: Boolean,
+    onOpenExit: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+) {
+    Group(header = "Finish setup") {
+        StatusRow(
+            title = if (hasPin) "Admin PIN set" else "Set an admin PIN",
+            done = hasPin,
+            onClick = onOpenExit,
+        )
+        if (comboNeeded) {
+            StatusRow(
+                title = if (comboOn) "Exit key combo on" else "Turn on the exit key combo",
+                summary = "Vol+ and Vol− for 3 s",
+                done = comboOn,
+                actionLabel = if (comboOn) null else "Open settings",
+                onAction = onOpenAccessibility,
+                onClick = onOpenExit,
+            )
+        }
+    }
+}
+
+/** Sets or changes the admin PIN: 4 to 8 digits, typed twice. Typed digits survive rotation. */
+@Composable
+fun PinDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var pin by rememberSaveable { mutableStateOf("") }
+    var confirm by rememberSaveable { mutableStateOf("") }
+    val valid = PinGate.isValidPin(pin) && pin == confirm
+    BottomDialog(
+        onDismiss = onDismiss,
+        title = "Admin PIN",
+        buttons = {
+            DialogButton("Cancel", onDismiss)
+            DialogButton("Save", { onSave(pin) }, enabled = valid)
+        },
+    ) {
+        Text("4 to 8 digits.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        listOf("PIN" to pin, "Repeat PIN" to confirm).forEachIndexed { i, (label, value) ->
+            OutlinedTextField(
+                value = value,
+                onValueChange = { v ->
+                    val digits = v.filter(Char::isDigit).take(8)
+                    if (i == 0) pin = digits else confirm = digits
+                },
+                label = { Text(label) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (pin.isNotEmpty() && confirm.length >= pin.length && pin != confirm) {
+            Text("The PINs don't match.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }

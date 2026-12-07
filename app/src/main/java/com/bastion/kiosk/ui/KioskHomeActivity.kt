@@ -11,18 +11,24 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +38,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,13 +50,20 @@ import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.exit.ComboKeyService
 import com.bastion.kiosk.policy.AppExits
 import com.bastion.kiosk.policy.RelaunchTracker
+import com.bastion.kiosk.ui.apps.LaunchableApp
 import com.bastion.kiosk.ui.apps.loadApps
+import com.bastion.kiosk.ui.components.RookMark
+import com.bastion.kiosk.ui.theme.BastionShapes
 import com.bastion.kiosk.ui.theme.BastionTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.ImageBitmap
+import com.bastion.kiosk.ui.components.PreviewTheme
+import com.bastion.kiosk.ui.components.LightPreview
+import com.bastion.kiosk.ui.components.DarkPreviews
 
 /**
  * Lock task root and HOME activity (R2, R4). Runs the boot decision, holds lock task, launches and
@@ -228,37 +242,86 @@ class KioskHomeActivity : ComponentActivity() {
     }
 }
 
+/** Shown while the boot decision runs: the brand mark over an accent progress bar (FR-024). */
 @Composable
 private fun StartingScreen(onAdmin: () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
-        Text("Starting…", Modifier.align(Alignment.Center))
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(
+            Modifier.align(Alignment.Center).width(160.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            RookMark(size = 72.dp, contentDescription = "Bastion is starting")
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 24.dp))
+        }
         CornerTaps(Modifier.align(Alignment.TopStart), onTriggered = onAdmin)
     }
 }
 
+/**
+ * The multi-app grid (research R10; FR-023): neutral, no title or brand mark. The top-left
+ * corner stays clear for [CornerTaps] (FR-026).
+ */
 @Composable
 private fun AppGrid(packages: List<String>, onLaunch: (String) -> Unit) {
     val context = LocalContext.current
-    val apps by produceState(emptyList(), packages) {
+    val apps by produceState<List<LaunchableApp>?>(null, packages) {
         value = withContext(Dispatchers.IO) { loadApps(context, packages) }
     }
-    Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(112.dp),
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            items(apps, key = { it.packageName }) { a ->
-                Column(
-                    Modifier.clickable { onLaunch(a.packageName) }.padding(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(a.icon, contentDescription = null, Modifier.size(64.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Text(a.label, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    AppGridContent(apps, onLaunch) { PinActivity.open(context) }
+}
+
+@Composable
+private fun AppGridContent(apps: List<LaunchableApp>?, onLaunch: (String) -> Unit, onAdmin: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val list = apps
+        if (list == null) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), strokeWidth = 3.dp)
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(128.dp),
+                modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 96.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(list, key = { it.packageName }) { a ->
+                    Column(
+                        Modifier
+                            .clip(BastionShapes.Container)
+                            .clickable(onClickLabel = "Open") { onLaunch(a.packageName) }
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Image(a.icon, contentDescription = null, Modifier.size(72.dp))
+                        Text(
+                            a.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                    }
                 }
             }
         }
-        CornerTaps(Modifier.align(Alignment.TopStart)) { PinActivity.open(context) }
+        CornerTaps(Modifier.align(Alignment.TopStart), onTriggered = onAdmin)
     }
 }
+
+private fun previewApps() = listOf("Menu", "Payments", "Loyalty card", "A very long app name that wraps").mapIndexed { i, label ->
+    LaunchableApp("com.example.app$i", label, ImageBitmap(72, 72))
+}
+
+@DarkPreviews @Composable
+private fun GridDark() = PreviewTheme(true) { AppGridContent(previewApps(), {}, {}) }
+
+@LightPreview @Composable
+private fun GridLight() = PreviewTheme(false) { AppGridContent(previewApps(), {}, {}) }
+
+@DarkPreviews @Composable
+private fun StartingDark() = PreviewTheme(true) { StartingScreen {} }
+
+@LightPreview @Composable
+private fun StartingLight() = PreviewTheme(false) { StartingScreen {} }

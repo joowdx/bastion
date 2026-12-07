@@ -33,6 +33,7 @@ object ConfigCodec {
     private const val K_FULL_SCREEN = "full_screen"
     private const val K_STATUS_BAR = "status_bar"
     private const val K_BOOT = "boot_behavior"
+    private const val K_APPEARANCE = "appearance" // 005: optional, missing means SYSTEM
     private const val K_PIN_HASH = "pin_hash"
     private const val K_PIN_SALT = "pin_salt"
     private const val K_PIN_ITERATIONS = "pin_iterations"
@@ -88,6 +89,7 @@ object ConfigCodec {
         appendLine("$K_MODE=${c.mode.name}")
         appendLine("$K_APPS=${c.allowedPackages.joinToString(",")}")
         appendLine("$K_BOOT=${c.bootBehavior.name}")
+        appendLine("$K_APPEARANCE=${c.appearance.name}")
         flags.forEach { appendLine("${it.key}=${it.get(c)}") }
         bundle.pin?.let {
             appendLine("$K_PIN_HASH=${it.hash}")
@@ -123,6 +125,10 @@ object ConfigCodec {
         values[K_BOOT]?.let { v ->
             val boot = BootBehavior.entries.firstOrNull { it.name == v } ?: return bad(K_BOOT)
             config = config.copy(bootBehavior = boot)
+        }
+        values[K_APPEARANCE]?.let { v ->
+            val appearance = Appearance.entries.firstOrNull { it.name == v } ?: return bad(K_APPEARANCE)
+            config = config.copy(appearance = appearance)
         }
         values[K_APPS]?.let { v ->
             val apps = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }

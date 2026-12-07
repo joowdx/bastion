@@ -176,4 +176,38 @@ class ConfigCodecTest {
         assertTrue(PinHasher.verify("4821", decoded))
         assertFalse(PinHasher.verify("0000", decoded))
     }
+    // --- 005: appearance (contracts/config-file-appearance.md) ---
+
+    @Test fun `appearance round trips for every value`() {
+        Appearance.entries.forEach { a ->
+            val c = custom.copy(appearance = a)
+            val text = ConfigCodec.encode(ConfigBundle(c))
+            assertTrue(text.lines().contains("appearance=${a.name}"))
+            assertEquals(c, ok(text).config)
+        }
+    }
+
+    @Test fun `a file without appearance decodes as system with everything else equal`() {
+        val c = custom.copy(appearance = Appearance.DARK)
+        val old = ConfigCodec.encode(ConfigBundle(c, pin)).lines()
+            .filterNot { it.startsWith("appearance=") }.joinToString("\n")
+        val b = ok(old)
+        assertEquals(Appearance.SYSTEM, b.config.appearance)
+        assertEquals(c.copy(appearance = Appearance.SYSTEM), b.config)
+        assertEquals(pin, b.pin)
+    }
+
+    @Test fun `appearance values must be exact`() {
+        listOf("dark", "BLUE", "").forEach { v ->
+            val e = err("format=1\nappearance=$v")
+            assertEquals(v, DecodeError.BAD_VALUE, e.reason)
+            assertEquals(v, "appearance", e.key)
+        }
+    }
+
+    @Test fun `a duplicate appearance key is rejected`() {
+        val e = err("format=1\nappearance=DARK\nappearance=LIGHT")
+        assertEquals(DecodeError.BAD_VALUE, e.reason)
+        assertEquals("appearance", e.key)
+    }
 }

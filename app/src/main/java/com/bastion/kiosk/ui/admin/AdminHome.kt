@@ -1,0 +1,161 @@
+package com.bastion.kiosk.ui.admin
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.bastion.kiosk.config.KioskMode
+import com.bastion.kiosk.policy.StartProblem
+import com.bastion.kiosk.ui.apps.loadApps
+import com.bastion.kiosk.ui.components.BastionScaffold
+import com.bastion.kiosk.ui.components.DarkPreviews
+import com.bastion.kiosk.ui.components.LightPreview
+import com.bastion.kiosk.ui.components.PreviewTheme
+import com.bastion.kiosk.ui.components.DestructiveButton
+import com.bastion.kiosk.ui.components.Group
+import com.bastion.kiosk.ui.components.GroupContent
+import com.bastion.kiosk.ui.components.NavRow
+import com.bastion.kiosk.ui.components.PrimaryButton
+import com.bastion.kiosk.ui.components.RookMark
+import com.bastion.kiosk.ui.components.TonalButton
+import com.bastion.kiosk.ui.components.WarningRow
+import com.bastion.kiosk.ui.setup.NotDeviceOwnerCard
+import com.bastion.kiosk.ui.setup.SetupChecklist
+import com.bastion.kiosk.update.AppVersion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Labels for [packages], loaded off the main thread; a package shows as itself until loaded. */
+@Composable
+fun rememberAppLabels(packages: List<String>): (String) -> String {
+    val context = LocalContext.current
+    val labels by produceState(emptyMap<String, String>(), packages) {
+        value = withContext(Dispatchers.IO) { loadApps(context, packages).associate { it.packageName to it.label } }
+    }
+    return { labels[it] ?: it }
+}
+
+/** The inputs every category summary is built from, with the update check's result. */
+@Composable
+fun rememberSummaryInput(ui: AdminUi): SummaryInput {
+    val label = rememberAppLabels(ui.config.allowedPackages)
+    val installed = AppVersion.installed()
+    val offered = ui.update.latestVersion?.let(AppVersion::parse)?.takeIf { AppVersion.isNewer(it, installed) }
+    return SummaryInput(ui.config, installed?.toString(), offered?.toString(), ui.knox.status, label)
+}
+
+/**
+ * The admin home (contracts/admin-navigation.md "Admin home"; FR-011, FR-012, FR-017): the kiosk
+ * state readable at a glance, the main action in the bottom bar, the unfinished setup items and
+ * the category list. [highlighted] marks the page shown beside it in two-pane mode.
+ */
+@Composable
+fun AdminHome(
+    ui: AdminUi,
+    actions: AdminActions,
+    highlighted: AdminCategory?,
+    onOpen: (AdminCategory) -> Unit,
+) {
+    val input = rememberSummaryInput(ui)
+    val active = ui.state.active
+    val problems = ui.liveProblems
+
+    BastionScaffold(
+        title = "Bastion",
+        status = if (active) "Kiosk on" else "Kiosk off",
+        statusColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        leading = { RookMark(size = 44.dp, modifier = Modifier.padding(bottom = 8.dp)) },
+        bottomBar = when {
+            active -> ({
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TonalButton("Back to kiosk", actions::backToKiosk, Modifier.weight(1f))
+                    DestructiveButton("Stop kiosk", actions::stop, Modifier.weight(1f))
+                }
+            })
+            ui.deviceOwner -> ({
+                PrimaryButton("Start kiosk", actions::start, Modifier.fillMaxWidth(), enabled = problems.isEmpty())
+            })
+            else -> null
+        },
+    ) {
+        if (!ui.deviceOwner) {
+            NotDeviceOwnerCard(onSelfProvision = actions::openSelfProvision)
+        } else {
+            Group {
+                GroupContent {
+                    Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                        Text(
+                            if (active) "Kiosk is running" else "Kiosk is off",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            AdminCategories.summary(AdminCategory.KIOSK, input),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                // The checklist below covers the PIN and the combo; the card names the missing apps.
+                if (StartProblem.NO_APPS in problems) {
+                    WarningRow(StartProblem.NO_APPS.message(), onClick = { onOpen(AdminCategory.KIOSK) })
+                }
+            }
+            val comboNeeded = ui.config.mode == KioskMode.SINGLE_APP
+            if (!ui.hasPin || (comboNeeded && !ui.comboOn)) {
+                SetupChecklist(
+                    hasPin = ui.hasPin,
+                    comboNeeded = comboNeeded,
+                    comboOn = ui.comboOn,
+                    onOpenExit = { onOpen(AdminCategory.KIOSK) },
+                    onOpenAccessibility = actions::openAccessibility,
+                )
+            }
+        }
+
+        Group(header = "Settings") {
+            AdminCategories.visible(ui.knoxAvailable).forEach { c ->
+                NavRow(
+                    title = c.title,
+                    icon = c.icon,
+                    summary = AdminCategories.summary(c, input),
+                    marker = AdminCategories.marker(c, input),
+                    markerDescription = "Update available",
+                    selected = c == highlighted,
+                    onClick = { onOpen(c) },
+                )
+            }
+        }
+    }
+}
+
+@DarkPreviews @Composable
+private fun AdminHomeOffDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.off, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeOffLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.off, PreviewAdmin.actions, null) {} }
+
+@DarkPreviews @Composable
+private fun AdminHomeOnDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.on, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeOnLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.on, PreviewAdmin.actions, null) {} }
+
+@DarkPreviews @Composable
+private fun AdminHomeNotOwnerDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.notOwner, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeNotOwnerLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.notOwner, PreviewAdmin.actions, null) {} }

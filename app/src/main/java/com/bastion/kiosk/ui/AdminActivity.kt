@@ -10,65 +10,48 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.bastion.kiosk.BastionApp
 import com.bastion.kiosk.auth.AdminSession
-import com.bastion.kiosk.config.ConfigBundle
 import com.bastion.kiosk.auth.PinGate
 import com.bastion.kiosk.auth.PinHasher
+import com.bastion.kiosk.config.ConfigBundle
 import com.bastion.kiosk.config.ConfigCodec
 import com.bastion.kiosk.config.DecodeResult
 import com.bastion.kiosk.config.ImportPreview
 import com.bastion.kiosk.config.KioskConfig
-import com.bastion.kiosk.config.KioskMode
-import com.bastion.kiosk.config.KioskState
-import com.bastion.kiosk.config.KnoxLicense
 import com.bastion.kiosk.exit.ComboKeyService
 import com.bastion.kiosk.knox.KnoxStatus
-import com.bastion.kiosk.policy.StartProblem
-import com.bastion.kiosk.ui.settings.KnoxSection
-import com.bastion.kiosk.ui.settings.SettingsScreen
-import com.bastion.kiosk.ui.settings.TransferMessage
-import com.bastion.kiosk.ui.settings.TransferSection
-import com.bastion.kiosk.ui.settings.UpdateSection
-import com.bastion.kiosk.ui.settings.UpdateUi
+import com.bastion.kiosk.ui.admin.AdminActions
+import com.bastion.kiosk.ui.admin.AdminNav
+import com.bastion.kiosk.ui.admin.AdminNavState
+import com.bastion.kiosk.ui.admin.AdminUi
+import com.bastion.kiosk.ui.admin.TransferMessage
+import com.bastion.kiosk.ui.admin.UpdateUi
+import com.bastion.kiosk.ui.admin.pages.message
+import com.bastion.kiosk.ui.admin.rememberAdminNav
+import com.bastion.kiosk.ui.setup.SelfProvisionActivity
+import com.bastion.kiosk.ui.theme.BastionTheme
 import com.bastion.kiosk.update.CheckResult
 import com.bastion.kiosk.update.InstallState
-import kotlinx.coroutines.Job
-import com.bastion.kiosk.ui.settings.message
-import com.bastion.kiosk.ui.setup.NotDeviceOwnerCard
-import com.bastion.kiosk.ui.setup.SetupChecklist
-import com.bastion.kiosk.ui.theme.BastionTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
-/** Admin screen: status, setup, start/stop and settings. Behind the PIN while kiosk runs (FR-017). */
+/**
+ * Admin screen: the admin home and its category pages (005 contracts/admin-navigation.md).
+ * Behind the PIN while kiosk runs (FR-017).
+ */
 class AdminActivity : ComponentActivity() {
     private val app by lazy { BastionApp.from(this) }
     private var comboOn by mutableStateOf(false)
@@ -82,6 +65,11 @@ class AdminActivity : ComponentActivity() {
     /** Checks and downloads stop when the admin screen goes away (004 research R6). */
     private val updateJobs = mutableListOf<Job>()
 
+    /** The open page, so leaving the admin area or a fresh unlock returns to the home. */
+    private var nav: AdminNavState? = null
+    /** Set while Bastion opens a screen of its own (file picker, Accessibility settings): keep the page. */
+    private var keepPage = false
+
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         closeFilePicker()
         if (uri != null) export(uri) // null = picker cancelled: say nothing (US1-5)
@@ -90,6 +78,67 @@ class AdminActivity : ComponentActivity() {
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         closeFilePicker()
         if (uri != null) readImport(uri)
+    }
+
+    private val actions = object : AdminActions {
+        override fun change(transform: (KioskConfig) -> KioskConfig) {
+            lifecycleScope.launch {
+                app.store.updateConfig(transform)
+                app.controller.reapply()
+            }
+        }
+
+        override fun setPin(pin: String) {
+            lifecycleScope.launch { app.store.setPin(pin) }
+        }
+
+        override fun openAccessibility() {
+            keepPage = true
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        override fun openSelfProvision() {
+            keepPage = true
+            startActivity(Intent(this@AdminActivity, SelfProvisionActivity::class.java))
+        }
+
+        override fun start() {
+            lifecycleScope.launch {
+                if (app.controller.start().isEmpty()) {
+                    finish()
+                } else {
+                    // Something changed behind the screen's back; show the live state again.
+                    comboOn = ComboKeyService.isEnabled(this@AdminActivity)
+                    deviceOwner = app.controller.isDeviceOwner()
+                }
+            }
+        }
+
+        override fun stop() {
+            lifecycleScope.launch {
+                app.controller.stop()
+                AdminSession.lock()
+                // Emptying the lock task allowlist makes Android close every task that was
+                // locked, this screen included. Open it again.
+                reopenedAt = SystemClock.elapsedRealtime()
+                open(applicationContext, unlocked = false)
+            }
+        }
+
+        override fun backToKiosk() {
+            AdminSession.lock()
+            finish()
+        }
+
+        override fun export() = openFilePicker(Intent.ACTION_CREATE_DOCUMENT) { exportLauncher.launch(EXPORT_NAME) }
+        override fun import() = openFilePicker(Intent.ACTION_OPEN_DOCUMENT) { importLauncher.launch(IMPORT_TYPES) }
+        override fun confirmImport() = this@AdminActivity.confirmImport()
+        override fun cancelImport() { pendingImport = null }
+        override suspend fun verifyPin(pin: String) = this@AdminActivity.verifyPin(pin)
+        override fun checkUpdates() = checkNow()
+        override fun install() = installNow()
+        override fun removeOwner() = this@AdminActivity.removeOwner()
+        override fun activateKnox(key: String) = this@AdminActivity.activateKnox(key)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,19 +152,42 @@ class AdminActivity : ComponentActivity() {
                     val hasPin by app.store.hasPin.collectAsState(initial = false)
                     val knox by app.store.knoxLicense.collectAsState(initial = null)
                     val updates by app.store.updateState.collectAsState(initial = null)
+                    val navState = rememberAdminNav()
+                    SideEffect { nav = navState }
                     val c = config
                     val s = state
                     val k = knox
                     if (c != null && s != null && k != null) {
-                        AdminContent(c, s, hasPin, k, updates?.let { u -> updateUi(u) } ?: UpdateUi())
+                        val ui = AdminUi(
+                            config = c,
+                            state = s,
+                            hasPin = hasPin,
+                            knox = k,
+                            knoxAvailable = app.knox.isAvailable(),
+                            deviceOwner = deviceOwner,
+                            comboOn = comboOn,
+                            selfPackage = packageName,
+                            update = updates?.let { u -> updateUi(u) } ?: UpdateUi(),
+                            transferMessage = transferMessage,
+                            pendingImport = pendingImport?.second,
+                            ownerMessage = ownerMessage,
+                        )
+                        AdminNav(navState, ui, actions)
                     }
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Opened again (a fresh unlock, or Stop kiosk): start from the home.
+        nav?.reset()
+    }
+
     override fun onResume() {
         super.onResume()
+        keepPage = false
         comboOn = ComboKeyService.isEnabled(this)
         deviceOwner = app.controller.isDeviceOwner()
         lifecycleScope.launch {
@@ -136,100 +208,8 @@ class AdminActivity : ComponentActivity() {
         updateJobs.clear()
         checking = false
         if (installState !is InstallState.Installing) installState = null
-    }
-
-    @Composable
-    private fun AdminContent(config: KioskConfig, state: KioskState, hasPin: Boolean, knox: KnoxLicense, update: UpdateUi) {
-        val scope = rememberCoroutineScope()
-        var problems by remember { mutableStateOf<List<StartProblem>>(emptyList()) }
-        val change: ((KioskConfig) -> KioskConfig) -> Unit = { t ->
-            scope.launch {
-                app.store.updateConfig(t)
-                app.controller.reapply()
-            }
-        }
-
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-            Text("Bastion", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                if (state.active) "Kiosk is running" else "Kiosk is off",
-                color = if (state.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (!deviceOwner) NotDeviceOwnerCard()
-
-            SetupChecklist(
-                hasPin = hasPin,
-                hasApps = config.hasRequiredApps(packageName),
-                comboNeeded = config.mode == KioskMode.SINGLE_APP,
-                comboOn = comboOn,
-                onSetPin = { pin -> scope.launch { app.store.setPin(pin) } },
-                onOpenAccessibility = {
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                },
-            )
-
-            Spacer(Modifier.height(16.dp))
-            Row {
-                if (state.active) {
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                app.controller.stop()
-                                AdminSession.lock()
-                                // Emptying the lock task allowlist makes Android close every task
-                                // that was locked, this screen included. Open it again.
-                                reopenedAt = SystemClock.elapsedRealtime()
-                                open(applicationContext, unlocked = false)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    ) { Text("Stop kiosk") }
-                    Spacer(Modifier.width(12.dp))
-                    OutlinedButton(onClick = { AdminSession.lock(); finish() }) { Text("Back to kiosk") }
-                } else if (deviceOwner) {
-                    Button(onClick = {
-                        scope.launch {
-                            problems = app.controller.start()
-                            if (problems.isEmpty()) finish()
-                        }
-                    }) { Text("Start kiosk") }
-                }
-            }
-            problems.forEach { Text(it.message(), color = MaterialTheme.colorScheme.error) }
-
-            TransferSection(
-                knox = app.knox.isAvailable(),
-                message = transferMessage,
-                preview = pendingImport?.second,
-                onExport = { openFilePicker(Intent.ACTION_CREATE_DOCUMENT) { exportLauncher.launch(EXPORT_NAME) } },
-                onImport = { openFilePicker(Intent.ACTION_OPEN_DOCUMENT) { importLauncher.launch(IMPORT_TYPES) } },
-                onConfirmImport = { confirmImport() },
-                onCancelImport = { pendingImport = null },
-            )
-
-            UpdateSection(
-                kioskActive = state.active,
-                deviceOwner = deviceOwner,
-                hasPin = hasPin,
-                update = update,
-                ownerMessage = ownerMessage,
-                verifyPin = { pin -> verifyPin(pin) },
-                onCheck = { checkNow() },
-                onInstall = { installNow() },
-                onRemoveOwner = { removeOwner() },
-            )
-
-            SettingsScreen(config, change, knox = app.knox.isAvailable())
-            // Only on Samsung devices with a build that includes the Knox SDK.
-            if (app.knox.isAvailable()) KnoxSection(
-                license = knox,
-                options = config.knox,
-                fullScreen = config.fullScreen,
-                onActivate = { key -> activateKnox(key) },
-                onChange = { o -> change { it.copy(knox = o) } },
-            )
-            Spacer(Modifier.height(48.dp))
-        }
+        // Leaving the admin area returns to the home next time; rotation keeps the page.
+        if (!isChangingConfigurations && !keepPage) nav?.reset()
     }
 
     // --- Export / import (002) ---
@@ -237,6 +217,7 @@ class AdminActivity : ComponentActivity() {
     /** Lets the system file picker run inside lock task before opening it (research R8). */
     private fun openFilePicker(action: String, launch: () -> Unit) {
         transferMessage = null
+        keepPage = true
         val probe = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         val picker = packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
             ?.activityInfo?.packageName
@@ -339,6 +320,7 @@ class AdminActivity : ComponentActivity() {
                 InstallState.Installing -> if (u.pendingTo != null) "Installing…" else null
                 is InstallState.Failed, null -> null
             },
+            progressPercent = (install as? InstallState.Downloading)?.percent,
             error = (install as? InstallState.Failed)?.message ?: u.lastError,
         )
     }
@@ -418,11 +400,4 @@ class AdminActivity : ComponentActivity() {
             )
         }
     }
-}
-
-private fun StartProblem.message() = when (this) {
-    StartProblem.NOT_DEVICE_OWNER -> "Bastion must be the device owner."
-    StartProblem.NO_PIN -> "Set an admin PIN first."
-    StartProblem.NO_APPS -> "Choose the app(s) for kiosk mode."
-    StartProblem.COMBO_SERVICE_OFF -> "Turn on the exit key combo in Accessibility settings."
 }

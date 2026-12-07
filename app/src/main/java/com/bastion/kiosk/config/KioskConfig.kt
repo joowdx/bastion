@@ -5,6 +5,17 @@ enum class KioskMode { SINGLE_APP, MULTI_APP }
 
 enum class BootBehavior { ALWAYS_KIOSK, RESTORE_PREVIOUS, OFF }
 
+/** Bastion's own light/dark choice (data-model.md Appearance). Never read by kiosk policy. */
+enum class Appearance {
+    SYSTEM, LIGHT, DARK;
+
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        SYSTEM -> systemDark
+        LIGHT -> false
+        DARK -> true
+    }
+}
+
 data class Hardening(
     val blockSafeBoot: Boolean = true,
     val blockFactoryReset: Boolean = true,
@@ -33,6 +44,7 @@ data class KioskConfig(
     val bootBehavior: BootBehavior = BootBehavior.RESTORE_PREVIOUS,
     val hardening: Hardening = Hardening(),
     val knox: KnoxOptions = KnoxOptions(),
+    val appearance: Appearance = Appearance.SYSTEM,
 ) {
     /** Allowed packages with Bastion itself removed and duplicates dropped, order kept. */
     fun cleanPackages(self: String): List<String> =

@@ -58,7 +58,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/Theme.Bastion"
         tools:targetApi="31">
 
         <!-- Admin entry from the normal launcher. -->
@@ -76,6 +76,7 @@
         <!-- Lock task root; HOME so it is the first screen after boot (R4). -->
         <activity
             android:name=".ui.KioskHomeActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"

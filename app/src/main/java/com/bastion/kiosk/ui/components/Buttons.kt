@@ -1,0 +1,86 @@
+package com.bastion.kiosk.ui.components
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.bastion.kiosk.ui.theme.BastionShapes
+
+private val Padding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+
+/** The one filled accent action on a screen (FR-017). */
+@Composable
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = BastionShapes.Pill,
+        contentPadding = Padding,
+        modifier = modifier.heightIn(min = 52.dp),
+    ) { Label(text) }
+}
+
+/** A secondary action: accent text on the accent container. */
+@Composable
+fun TonalButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = BastionShapes.Pill,
+        contentPadding = Padding,
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.primary,
+        ),
+        modifier = modifier.heightIn(min = 48.dp),
+    ) { Label(text) }
+}
+
+/** A low-emphasis text action in the accent colour, or the error colour when [destructive]. */
+@Composable
+fun TextAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = BastionShapes.Pill,
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        ),
+        modifier = modifier.heightIn(min = 48.dp),
+    ) { Label(text) }
+}
+
+/** A filled destructive action in the error colour (FR-010, FR-022). */
+@Composable
+fun DestructiveButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = BastionShapes.Pill,
+        contentPadding = Padding,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        ),
+        modifier = modifier.heightIn(min = 52.dp),
+    ) { Label(text) }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+}

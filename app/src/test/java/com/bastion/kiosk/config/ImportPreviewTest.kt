@@ -55,4 +55,19 @@ class ImportPreviewTest {
         )
         assertEquals(listOf("com.gone.a"), p.missingApps)
     }
+
+    // --- 005: appearance (contracts/config-file-appearance.md) ---
+
+    @Test fun `preview carries the file's appearance`() {
+        for (a in Appearance.entries) {
+            assertEquals(a, preview(single.copy(appearance = a)).config.appearance)
+        }
+    }
+
+    @Test fun `a file without appearance previews as system`() {
+        val text = ConfigCodec.encode(ConfigBundle(single.copy(appearance = Appearance.DARK), null))
+            .lines().filterNot { it.startsWith("appearance=") }.joinToString("\n")
+        val bundle = (ConfigCodec.decode(text) as DecodeResult.Ok).bundle
+        assertEquals(Appearance.SYSTEM, ImportPreview.of(bundle, self) { it in installed }.config.appearance)
+    }
 }
