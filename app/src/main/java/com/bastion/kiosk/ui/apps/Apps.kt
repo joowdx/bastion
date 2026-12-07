@@ -32,3 +32,22 @@ fun loadApps(context: Context, packages: List<String>): List<LaunchableApp> {
     val all = loadLaunchableApps(context).associateBy { it.packageName }
     return packages.mapNotNull { all[it] }
 }
+
+/**
+ * App labels for the admin screens, read straight from the package manager (no icons, so it's
+ * quick enough to do while composing) and kept for the life of the process. Showing the label on
+ * the first frame avoids the package name flashing before the label (v0.6.0 feedback).
+ */
+object AppLabels {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The app's label, or [packageName] itself if the app isn't installed. */
+    fun get(context: Context, packageName: String): String = cache.getOrPut(packageName) {
+        val pm = context.packageManager
+        try {
+            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            return packageName // not cached: it may be installed later
+        }
+    }
+}

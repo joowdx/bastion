@@ -8,8 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -18,7 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.policy.StartProblem
-import com.bastion.kiosk.ui.apps.loadApps
+import com.bastion.kiosk.ui.apps.AppLabels
 import com.bastion.kiosk.ui.components.BastionScaffold
 import com.bastion.kiosk.ui.components.DarkPreviews
 import com.bastion.kiosk.ui.components.LightPreview
@@ -34,17 +33,13 @@ import com.bastion.kiosk.ui.components.WarningRow
 import com.bastion.kiosk.ui.setup.NotDeviceOwnerCard
 import com.bastion.kiosk.ui.setup.SetupChecklist
 import com.bastion.kiosk.update.AppVersion
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
-/** Labels for [packages], loaded off the main thread; a package shows as itself until loaded. */
+/** Labels for [packages], ready on the first frame so a package name never shows first. */
 @Composable
 fun rememberAppLabels(packages: List<String>): (String) -> String {
     val context = LocalContext.current
-    val labels by produceState(emptyMap<String, String>(), packages) {
-        value = withContext(Dispatchers.IO) { loadApps(context, packages).associate { it.packageName to it.label } }
-    }
-    return { labels[it] ?: it }
+    val labels = remember(packages) { packages.associateWith { AppLabels.get(context, it) } }
+    return { labels[it] ?: AppLabels.get(context, it) }
 }
 
 /** The inputs every category summary is built from, with the update check's result. */
