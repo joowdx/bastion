@@ -21,7 +21,7 @@ class BootReceiver : BroadcastReceiver() {
         val work: suspend () -> Unit = when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> { { app.controller.handleBootIfNeeded() } }
             // Device owner apps may start activities from the background.
-            Intent.ACTION_MY_PACKAGE_REPLACED -> { { afterUpdate(context, app) } }
+            Intent.ACTION_MY_PACKAGE_REPLACED -> { { afterUpdate(context, app); app.schedule.reconcile() } }
             else -> return
         }
         val pending = goAsync()

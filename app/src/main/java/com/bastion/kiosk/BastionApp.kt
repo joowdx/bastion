@@ -17,6 +17,11 @@ import com.bastion.kiosk.knox.KnoxPolicy
 import com.bastion.kiosk.knox.KnoxPolicyFactory
 import com.bastion.kiosk.policy.DpmKioskPolicy
 import com.bastion.kiosk.policy.KioskController
+import com.bastion.kiosk.schedule.AlarmScheduler
+import com.bastion.kiosk.schedule.AndroidAlarmScheduler
+import com.bastion.kiosk.schedule.ControllerSwitcher
+import com.bastion.kiosk.schedule.KioskSchedule
+import com.bastion.kiosk.schedule.StoreScheduleStore
 import com.bastion.kiosk.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,11 +41,20 @@ class BastionApp : Application() {
     val store by lazy { KioskConfigStore(this) }
     val knox: KnoxPolicy by lazy { KnoxPolicyFactory.create(this) }
     val controller: KioskController by lazy {
-        KioskController(this, store, DpmKioskPolicy(this), knox, Dispatchers.IO, appControl = { appControl })
+        KioskController(
+            this, store, DpmKioskPolicy(this), knox, Dispatchers.IO,
+            appControl = { appControl }, schedule = { schedule },
+        )
     }
 
     /** 009: the shade exit notification and the kiosk hours warning. */
     val exitNotifier: ExitNotifier by lazy { AndroidExitNotifier(this) }
+
+    /** 009 kiosk hours (research R5, R7). */
+    val alarms: AlarmScheduler by lazy { AndroidAlarmScheduler(this) }
+    val schedule: KioskSchedule by lazy {
+        KioskSchedule(StoreScheduleStore(store), ControllerSwitcher(controller, store), alarms, exitNotifier, Dispatchers.IO)
+    }
 
     /** 006: quiet other apps and animations during kiosk (research R7). */
     val appControl: AppControl by lazy { AppControl(this, store, controller, scope) }
@@ -55,6 +70,18 @@ class BastionApp : Application() {
         super.onCreate()
         AppearanceSync.start(this)
         startAppControl()
+        startKioskHours()
+    }
+
+    /**
+     * 009 T035: reconcile whenever the kiosk hours change, including turning them off, which
+     * clears the hold and any skipped start. The first value is dropped so this never races the
+     * boot decision, which reconciles by itself.
+     */
+    private fun startKioskHours() {
+        scope.launch {
+            store.config.map { it.kioskHours }.distinctUntilChanged().drop(1).collect { schedule.reconcile() }
+        }
     }
 
     /** What the scheduling collector watches (research R7). */

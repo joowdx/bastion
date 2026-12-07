@@ -33,11 +33,13 @@ import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.exit.ComboKeyService
 import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.policy.KioskSwitch
+import com.bastion.kiosk.schedule.ScheduleState
 import com.bastion.kiosk.ui.admin.AdminActions
 import com.bastion.kiosk.ui.admin.AdminNav
 import com.bastion.kiosk.ui.admin.AdminNavState
 import com.bastion.kiosk.ui.admin.AdminUi
 import com.bastion.kiosk.ui.admin.AppControlUi
+import com.bastion.kiosk.ui.admin.HoursUi
 import com.bastion.kiosk.ui.admin.TransferMessage
 import com.bastion.kiosk.ui.admin.UpdateUi
 import com.bastion.kiosk.ui.admin.pages.message
@@ -67,6 +69,7 @@ open class AdminActivity : ComponentActivity() {
     private var appSetup by mutableStateOf(AppControlSetup.NOT_READY)
     private var failedLabels by mutableStateOf<List<String>>(emptyList())
     private var removingOwner by mutableStateOf(false)
+    private var exactAlarms by mutableStateOf(true)
     private var checking by mutableStateOf(false)
     private var checkResult by mutableStateOf<String?>(null)
     private var installState by mutableStateOf<InstallState?>(null)
@@ -171,6 +174,7 @@ open class AdminActivity : ComponentActivity() {
                     val switching by app.controller.switching.collectAsState()
                     val runPhase by app.appControl.phase.collectAsState()
                     val runStatus by app.appControl.status.collectAsState(initial = StoredStatus())
+                    val schedule by app.store.scheduleState.collectAsState(initial = ScheduleState())
                     LaunchedEffect(runStatus) { refreshAppControl(runStatus) }
                     val navState = rememberAdminNav()
                     SideEffect { nav = navState }
@@ -199,6 +203,7 @@ open class AdminActivity : ComponentActivity() {
                                 failedLabels = failedLabels,
                                 removingOwner = removingOwner,
                             ),
+                            hours = HoursUi(schedule, exactAlarms),
                         )
                         AdminNav(navState, ui, actions)
                     }
@@ -240,6 +245,7 @@ open class AdminActivity : ComponentActivity() {
         keepPage = false
         comboOn = ComboKeyService.isEnabled(this)
         deviceOwner = app.controller.isDeviceOwner()
+        exactAlarms = app.alarms.exact() // Alarms & reminders may have changed in Settings (009)
         // Setup may have finished in SelfProvisionActivity (006 T040).
         lifecycleScope.launch { appSetup = app.appControl.setup() }
         lifecycleScope.launch {

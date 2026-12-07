@@ -55,6 +55,8 @@ data class AdminUi(
     /** The running start or stop, if any (007 data-model.md KioskSwitch). */
     val switching: KioskSwitch = KioskSwitch.IDLE,
     val appControl: AppControlUi = AppControlUi(),
+    /** 009 kiosk hours: the stored hold and skipped start, and whether alarms are exact. */
+    val hours: HoursUi = HoursUi(),
 ) {
     /** Kiosk off and Bastion able to manage the device (004 FR-009a). */
     val manage: Boolean get() = !state.active && deviceOwner

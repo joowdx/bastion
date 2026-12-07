@@ -17,6 +17,7 @@ import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.exit.ComboKeyService
 import com.bastion.kiosk.knox.KnoxPolicy
 import com.bastion.kiosk.knox.KnoxStatus
+import com.bastion.kiosk.schedule.KioskSchedule
 import com.bastion.kiosk.ui.AdminActivity
 import com.bastion.kiosk.ui.KioskHomeActivity
 import com.bastion.kiosk.update.UpdatePolicy
@@ -50,6 +51,8 @@ class KioskController(
     private val io: CoroutineDispatcher,
     /** 006 app control (animations in [applyPlan], restore before owner removal); null in tests. */
     private val appControl: () -> AppControl? = { null },
+    /** 009 kiosk hours: holds after manual switches, and the boot decision while hours are on. */
+    private val schedule: () -> KioskSchedule? = { null },
 ) {
     private val self = context.packageName
     private val planner = KioskPlanner(self, Build.VERSION.SDK_INT)
@@ -84,15 +87,14 @@ class KioskController(
      * Returns the problems that stopped it, an empty list when kiosk is now running, or null when
      * another start or stop is already running and this call did nothing (contracts/kiosk-switch.md).
      */
-    @Suppress("UNUSED_PARAMETER") // 009: the hold logic reads it later (research R8).
     suspend fun start(source: SwitchSource = SwitchSource.MANUAL): List<StartProblem>? {
         if (!gate.tryBegin(KioskSwitch.STARTING)) {
             Log.i(TAG, "busy")
             return null
         }
         val t0 = SystemClock.elapsedRealtime()
-        try {
-            return withContext(NonCancellable + io) {
+        val problems = try {
+            withContext(NonCancellable + io) {
                 mutex.withLock {
                     val config = store.config()
                     val problems = startProblems(config)
@@ -111,6 +113,9 @@ class KioskController(
             gate.end()
             log("done", t0)
         }
+        // 009 research R8: after the gate, so the schedule's own reconcile can switch if needed.
+        if (source == SwitchSource.MANUAL && problems.isEmpty()) schedule()?.recordManual(active = true)
+        return problems
     }
 
     /**
@@ -118,7 +123,6 @@ class KioskController(
      * screen, so Android keeps that screen; only the session admin passes one. Without it the
      * off plan's empty allowlist ends lock task, as before 007. Does nothing if a switch is running.
      */
-    @Suppress("UNUSED_PARAMETER") // 009: the hold logic reads it later (research R8).
     suspend fun stop(
         source: SwitchSource = SwitchSource.MANUAL,
         leaveLockTask: (suspend () -> Unit)? = null,
@@ -147,6 +151,7 @@ class KioskController(
             gate.end()
             log("done", t0)
         }
+        if (source == SwitchSource.MANUAL) schedule()?.recordManual(active = false) // 009 research R8
     }
 
     private fun lockTaskActive(): Boolean {
@@ -212,13 +217,20 @@ class KioskController(
         withContext(io) { if (policy.isDeviceOwner()) policy.setUserRestriction(key, enabled) }
     }
 
-    /** Runs the boot decision once per boot (R4); safe to call from several entry points. */
+    /**
+     * Runs the boot decision once per boot (R4); safe to call from several entry points. While
+     * kiosk hours are on, the schedule makes it under its own mutex and sets its alarms again (009 T035).
+     */
     suspend fun handleBootIfNeeded(): BootAction? {
         val bootCount = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        val hours = schedule()
+        var scheduled = false
         val action = mutex.withLock {
             if (store.handledBootCount() == bootCount) return null
             store.setHandledBootCount(bootCount)
             val config = store.config()
+            scheduled = hours != null && config.kioskHours.enabled
+            if (scheduled) return@withLock null
             BootDecider.decide(
                 bootBehavior = config.bootBehavior,
                 lastActive = store.state().active,
@@ -226,7 +238,9 @@ class KioskController(
                 startable = startProblems(config).isEmpty(),
             )
         }
+        if (scheduled) return hours?.reconcile(afterBoot = true)
         when (action) {
+            null -> Unit
             BootAction.START_KIOSK -> start(SwitchSource.BOOT)
             BootAction.STAY_OFF -> stop(SwitchSource.BOOT)
             BootAction.OPEN_ADMIN -> {

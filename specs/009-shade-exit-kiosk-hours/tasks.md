@@ -214,7 +214,7 @@ next scheduled change. The schedule survives reboots and clock changes.
 
 ### Tests
 
-- [ ] T025 [P] [US3] Write `test/…/schedule/ScheduleCalcTest.kt` for data-model.md `ScheduleCalc`.
+- [X] T025 [P] [US3] Write `test/…/schedule/ScheduleCalcTest.kt` for data-model.md `ScheduleCalc`.
   Cover:
   - `inWindow` and `nextChange` inside, before and after a same-day window;
   - an overnight window that belongs to its start day: Friday only, 22:00–06:00, is in the window
@@ -224,17 +224,17 @@ next scheduled change. The schedule survives reboots and clock changes.
   - a DST autumn overlap: the earlier offset is used;
   - a week wrap;
   - schedule off gives null.
-- [ ] T026 [P] [US3] Write `test/…/schedule/ScheduleDeciderTest.kt` for data-model.md
+- [X] T026 [P] [US3] Write `test/…/schedule/ScheduleDeciderTest.kt` for data-model.md
   `ScheduleHold.active` and `ScheduleHold.until`. Cover:
   - a valid hold wins;
   - an expired hold (`now ≥ until`) is ignored;
   - hours off gives null.
-- [ ] T027 [P] [US3] Extend `test/…/boot/BootDeciderTest.kt`. Cover:
+- [X] T027 [P] [US3] Extend `test/…/boot/BootDeciderTest.kt`. Cover:
   - `scheduled = true/false` overrides each `BootBehavior`;
   - `scheduled = null` keeps today's results;
   - a scheduled start that isn't startable gives `STAY_OFF`, not `OPEN_ADMIN` (data-model.md
     BootDecider).
-- [ ] T028 [P] [US3] Write `test/…/schedule/KioskScheduleTest.kt` against `FakeAlarmScheduler`, a
+- [X] T028 [P] [US3] Write `test/…/schedule/KioskScheduleTest.kt` against `FakeAlarmScheduler`, a
   fake switcher and `FakeExitNotifier`. Cover:
   - `reconcile()` starts when desired and off;
   - it stops when desired-off and on;
@@ -253,17 +253,17 @@ next scheduled change. The schedule survives reboots and clock changes.
 
 ### Implementation
 
-- [ ] T029 [US3] Implement `…/schedule/ScheduleCalc.kt` with `java.time` so T025 passes.
-- [ ] T030 [US3] Implement `…/schedule/ScheduleDecider.kt` so T026 passes.
-- [ ] T031 [US3] Add the `scheduled: Boolean?` input to `…/boot/BootDecider.kt` so T027 passes.
-- [ ] T032 [US3] Create `…/schedule/AlarmScheduler.kt`: an interface, an Android implementation and
+- [X] T029 [US3] Implement `…/schedule/ScheduleCalc.kt` with `java.time` so T025 passes.
+- [X] T030 [US3] Implement `…/schedule/ScheduleDecider.kt` so T026 passes.
+- [X] T031 [US3] Add the `scheduled: Boolean?` input to `…/boot/BootDecider.kt` so T027 passes.
+- [X] T032 [US3] Create `…/schedule/AlarmScheduler.kt`: an interface, an Android implementation and
   `test/…/schedule/FakeAlarmScheduler.kt`.
   - `set(kind, atMillis)` uses `setExactAndAllowWhileIdle(RTC_WAKEUP)` with an immutable broadcast
     `PendingIntent` per kind (CHANGE, WARNING, RETRY). `cancel(kind)` cancels it.
   - `exact(): Boolean`. On API 31–32 it returns `canScheduleExactAlarms()`; otherwise true. When it
     is false, `set` falls back to `setWindow` (research R5), and the Startup page shows the note
     from contracts/admin-ui.md "Startup › Kiosk hours" (T036).
-- [ ] T033 [US3] Implement `…/schedule/KioskSchedule.kt` so T028 passes.
+- [X] T033 [US3] Implement `…/schedule/KioskSchedule.kt` so T028 passes.
   - `reconcile(now)` reads the config and `ScheduleState`, asks `ScheduleDecider`, calls
     `KioskController.start(SCHEDULE)` or `stop(SCHEDULE)`, then sets alarms.
   - It also has `recordManual(active, now)`, and implements data-model.md `ScheduleHold.active`,
@@ -271,12 +271,12 @@ next scheduled change. The schedule survives reboots and clock changes.
   - Every run happens under a single mutex, off the main thread.
   - When a reconcile starts kiosk or skips a start, it calls `ExitNotifier.hideWarning()`.
   - A `null` start result sets the RETRY alarm.
-- [ ] T034 [US3] Create `…/schedule/ScheduleReceiver.kt` for the alarm intents,
+- [X] T034 [US3] Create `…/schedule/ScheduleReceiver.kt` for the alarm intents,
   `Intent.ACTION_TIME_CHANGED` and `Intent.ACTION_TIMEZONE_CHANGED`. It uses `goAsync()` and the app
   scope. A WARNING alarm calls `ExitNotifier.showWarning(...)` only while kiosk isn't active
   (FR-016); everything else, RETRY included, calls `reconcile()`. Register the receiver in `app/src/main/AndroidManifest.xml`,
   not exported, with the time intent filters (research R7).
-- [ ] T035 [US3] Hook the schedule in:
+- [X] T035 [US3] Hook the schedule in:
   - `KioskController.start`/`stop` with `MANUAL` call `KioskSchedule.recordManual` after a
     successful switch.
   - While kiosk hours are on, `handleBootIfNeeded` hands the whole boot decision to
@@ -287,7 +287,7 @@ next scheduled change. The schedule survives reboots and clock changes.
   - The `MY_PACKAGE_REPLACED` path in `…/boot/BootReceiver.kt` calls `reconcile()`.
   - `…/BastionApp.kt` collects `config.kioskHours.distinctUntilChanged()` and calls `reconcile()`
     for changes only. It drops the first value, so it doesn't race the boot path.
-- [ ] T036 [P] [US3] Add the "Kiosk hours" group to `…/ui/admin/pages/StartupPage.kt`:
+- [X] T036 [P] [US3] Add the "Kiosk hours" group to `…/ui/admin/pages/StartupPage.kt`:
   - the switch, Starts and Ends rows with the Material 3 time picker in a dialog;
   - day chips with 48 dp targets and spoken labels;
   - validation messages (FR-013);
@@ -295,7 +295,7 @@ next scheduled change. The schedule survives reboots and clock changes.
   - footers from contracts/admin-ui.md "Startup › Kiosk hours";
   - the note on the "After a reboot" group while hours are on;
   - dark and light previews.
-- [ ] T037 [P] [US3] Add the next-change, hold and skipped-start line to the kiosk status card in
+- [X] T037 [P] [US3] Add the next-change, hold and skipped-start line to the kiosk status card in
   `…/ui/admin/AdminHome.kt` (FR-019, FR-020, contracts/admin-ui.md "Admin home"). Feed it from
   `ScheduleState` and `ScheduleCalc.nextChange` through `AdminUi`. Add the summary text to
   `…/ui/admin/AdminCategories.kt` for Startup ("Kiosk hours Mon–Fri 08:00–18:00"), and extend

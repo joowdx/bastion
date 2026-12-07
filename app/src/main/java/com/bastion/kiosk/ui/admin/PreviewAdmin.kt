@@ -13,6 +13,11 @@ import com.bastion.kiosk.config.KioskState
 import com.bastion.kiosk.config.KnoxLicense
 import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.policy.KioskSwitch
+import com.bastion.kiosk.policy.StartProblem
+import com.bastion.kiosk.schedule.KioskHours
+import com.bastion.kiosk.schedule.ScheduleHold
+import com.bastion.kiosk.schedule.ScheduleState
+import com.bastion.kiosk.schedule.SkippedStart
 
 /** Sample admin state for previews only (T060). */
 internal object PreviewAdmin {
@@ -60,6 +65,17 @@ internal object PreviewAdmin {
             status = StoredStatus(RunKind.QUIET, failure = RunFailure.UNAUTHORISED),
         ),
     )
+
+    /** 009 kiosk hours states (contracts/admin-ui.md "Startup › Kiosk hours", "Admin home"). */
+    val hoursOn = off.copy(config = off.config.copy(kioskHours = KioskHours(enabled = true)))
+    val hoursHeld = hoursOn.copy(
+        hours = HoursUi(ScheduleState(hold = ScheduleHold(active = false, until = System.currentTimeMillis() + 3_600_000L))),
+    )
+    val hoursSkipped = hoursOn.copy(
+        hasPin = false,
+        hours = HoursUi(ScheduleState(skipped = SkippedStart(System.currentTimeMillis() - 3_600_000L, listOf(StartProblem.NO_PIN)))),
+    )
+    val hoursInexact = hoursOn.copy(hours = HoursUi(exactAlarms = false))
 
     val actions = object : AdminActions {
         override fun change(transform: (KioskConfig) -> KioskConfig) = Unit

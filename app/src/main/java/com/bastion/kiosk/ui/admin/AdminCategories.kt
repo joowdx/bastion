@@ -30,6 +30,8 @@ data class SummaryInput(
     val installedVersion: String?,
     val availableUpdate: String?,
     val knoxStatus: KnoxStatus,
+    /** The device's clock format, for kiosk hours times (009). */
+    val is24Hour: Boolean = true,
     val appLabel: (String) -> String,
 )
 
@@ -56,7 +58,9 @@ object AdminCategories {
                 c.statusBar -> "Status bar shown"
                 else -> "Status bar hidden"
             }
-            AdminCategory.STARTUP -> bootLabel(c.bootBehavior)
+            AdminCategory.STARTUP -> if (c.kioskHours.enabled) {
+                "Kiosk hours · " + HoursText.summary(c.kioskHours, input.is24Hour)
+            } else bootLabel(c.bootBehavior)
             AdminCategory.HARDENING -> hardeningFlags(c.hardening).let { f -> "${f.count { it }} of ${f.size} on" }
             AdminCategory.TRANSFER -> "Export or import settings"
             AdminCategory.UPDATES -> input.availableUpdate?.let { "Update available: $it" } ?: versionLabel(input)
