@@ -17,6 +17,7 @@ class PlanApplierTest {
             blockSafeBoot = true, blockFactoryReset = true, keepScreenOn = true, lockVolume = true,
             blockUsbTransfer = true, blockAppInstalls = true, disableCamera = true,
             blockWifiBluetoothChanges = true, grantAppPermissions = true,
+            quietOtherApps = true, noAnimations = true,
         ),
     )
 

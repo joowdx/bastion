@@ -1,6 +1,8 @@
 package com.bastion.kiosk.ui.setup
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -43,6 +45,7 @@ import com.bastion.kiosk.provision.SelfProvisionSession
 import com.bastion.kiosk.provision.SettingsShortcut
 import com.bastion.kiosk.provision.SetupEvent
 import com.bastion.kiosk.provision.SetupFailure
+import com.bastion.kiosk.provision.SetupMode
 import com.bastion.kiosk.provision.SetupState
 import com.bastion.kiosk.provision.SetupStep
 import com.bastion.kiosk.provision.text
@@ -63,7 +66,11 @@ import com.bastion.kiosk.ui.components.LightPreview
 import com.bastion.kiosk.ui.components.PreviewTheme
 import kotlinx.coroutines.launch
 
-/** "Set up without a computer" (contracts/setup-flow-ui.md). Android 11+ only (research R8). */
+/**
+ * "Set up without a computer" (contracts/setup-flow-ui.md). Android 11+ only (research R8).
+ * With [EXTRA_APP_CONTROL] it runs 006 "Set up app control" on a device Bastion already owns
+ * (006 contracts/admin-ui.md): Prepare, Pair, Connect, Grant, Done.
+ */
 class SelfProvisionActivity : ComponentActivity() {
 
     private lateinit var session: SelfProvisionSession
@@ -81,12 +88,14 @@ class SelfProvisionActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT < 30 || BastionApp.from(this).controller.isDeviceOwner()) {
+        val mode = if (intent.getBooleanExtra(EXTRA_APP_CONTROL, false)) SetupMode.APP_CONTROL else SetupMode.OWNER
+        val owner = BastionApp.from(this).controller.isDeviceOwner()
+        if (Build.VERSION.SDK_INT < 30 || owner != (mode == SetupMode.APP_CONTROL)) {
             AdminActivity.open(this, unlocked = false)
             finish()
             return
         }
-        session = SelfProvisionSession.open(this)
+        session = SelfProvisionSession.open(this, mode)
         setContent {
             BastionTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -105,7 +114,7 @@ class SelfProvisionActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // FR-011: leaving the flow closes the connection and forgets the key.
+        // FR-011: leaving the flow closes the connection. The stored key stays (006 research R3).
         if (isFinishing && ::session.isInitialized) SelfProvisionSession.close(this)
         super.onDestroy()
     }
@@ -116,7 +125,7 @@ class SelfProvisionActivity : ComponentActivity() {
             SetupStep.Connect -> session.scope.launch {
                 session.provisioner.finish(session.ports.connectPort())
             }
-            // The Done screen is showing; drop the connection and key now (T032).
+            // The Done screen is showing; drop the connection now (T032). The stored key stays.
             SetupStep.Done -> SelfProvisionSession.close(this)
             SetupStep.Cancelled -> finish()
             else -> Unit
@@ -163,8 +172,8 @@ class SelfProvisionActivity : ComponentActivity() {
     }
 
     private fun retry(failure: SetupFailure) {
-        when (failure.retryFrom) {
-            SetupStep.Check -> session.scope.launch { session.provisioner.finish(null) }
+        when (session.state.value.retryStep) {
+            SetupStep.Check, SetupStep.Grant -> session.scope.launch { session.provisioner.finish(null) }
             SetupStep.Pair -> {
                 session.provisioner.dispatch(SetupEvent.Retry)
                 PairingNotification.showPrompt(this)
@@ -201,7 +210,15 @@ class SelfProvisionActivity : ComponentActivity() {
 
     @Composable
     private fun Screen(state: SetupState) {
-        SetupScreen(state.step, state.failure, PrepareChecks(wifi, developerOptions, wirelessDebugging), callbacks)
+        SetupScreen(state.step, state.failure, PrepareChecks(wifi, developerOptions, wirelessDebugging), callbacks, state.mode)
+    }
+
+    companion object {
+        /** Opens the flow in app-control mode (006 "Set up app control"). */
+        const val EXTRA_APP_CONTROL = "com.bastion.kiosk.extra.APP_CONTROL"
+
+        fun appControlIntent(context: Context): Intent =
+            Intent(context, SelfProvisionActivity::class.java).putExtra(EXTRA_APP_CONTROL, true)
     }
 }
 
@@ -223,9 +240,16 @@ class SetupCallbacks(
  * status line, the step's main action in the bottom bar with Cancel beside it.
  */
 @Composable
-fun SetupScreen(step: SetupStep, failure: SetupFailure?, checks: PrepareChecks, on: SetupCallbacks) {
+fun SetupScreen(
+    step: SetupStep,
+    failure: SetupFailure?,
+    checks: PrepareChecks,
+    on: SetupCallbacks,
+    mode: SetupMode = SetupMode.OWNER,
+) {
     if (step == SetupStep.Cancelled) return
-    val number = SetupSteps.indexOf(step)
+    val appControl = mode == SetupMode.APP_CONTROL
+    val number = SetupSteps.indexOf(step, mode)
     val failedText = failure?.text(LocalContext.current)
     BastionScaffold(
         title = when (step) {
@@ -234,11 +258,12 @@ fun SetupScreen(step: SetupStep, failure: SetupFailure?, checks: PrepareChecks, 
             SetupStep.Connect -> "Connect"
             SetupStep.Check -> "Check the device"
             SetupStep.Provision -> "Become device owner"
-            SetupStep.Done -> "Bastion is set up"
+            SetupStep.Grant -> "Allow app control"
+            SetupStep.Done -> if (appControl) "App control is set up" else "Bastion is set up"
             SetupStep.Failed -> failedText?.title ?: "Setup stopped"
             SetupStep.Cancelled -> ""
         },
-        status = number?.let { "Step $it of ${SetupSteps.TOTAL}" },
+        status = number?.let { "Step $it of ${SetupSteps.total(mode)}" },
         statusColor = MaterialTheme.colorScheme.onSurfaceVariant,
         leading = when (step) {
             SetupStep.Done -> ({ EndIcon(R.drawable.ic_done, MaterialTheme.colorScheme.primary) })
@@ -248,12 +273,16 @@ fun SetupScreen(step: SetupStep, failure: SetupFailure?, checks: PrepareChecks, 
         bottomBar = { BottomActions(step, failure, checks.wifi, on) },
     ) {
         when (step) {
-            SetupStep.Prepare -> Prepare(checks, on)
+            SetupStep.Prepare -> Prepare(checks, on, appControl)
             SetupStep.Pair -> Pairing(on)
             SetupStep.Connect -> Progress("Connecting to this device…")
             SetupStep.Check -> Progress("Checking the device…")
             SetupStep.Provision -> Progress("Becoming device owner…")
-            SetupStep.Done -> Done()
+            SetupStep.Grant -> Progress(
+                "Allowing app control…",
+                "Bastion turns off the 7-day debugging authorisation timeout so it doesn't need setting up again.",
+            )
+            SetupStep.Done -> Done(appControl)
             SetupStep.Failed -> failedText?.let { Failed(it, on) }
             SetupStep.Cancelled -> Unit
         }
@@ -287,25 +316,37 @@ private fun BottomActions(step: SetupStep, failure: SetupFailure?, wifi: Boolean
 }
 
 @Composable
-private fun Prepare(checks: PrepareChecks, on: SetupCallbacks) {
+private fun Prepare(checks: PrepareChecks, on: SetupCallbacks, appControl: Boolean = false) {
     val (wifi, developerOptions, wirelessDebugging) = checks
     Text(
-        "Bastion will turn on device owner using this device's own Wireless debugging.",
+        if (appControl) {
+            "Bastion will use this device's own Wireless debugging once, to allow it to quiet other " +
+                "apps and turn off animations during kiosk."
+        } else {
+            "Bastion will turn on device owner using this device's own Wireless debugging."
+        },
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
     Group(
         header = "Before you start",
-        footer = "If Android asks \"Allow wireless debugging on this network?\", choose Allow.",
+        footer = if (appControl) {
+            "If Android asks \"Allow wireless debugging on this network?\", tick \"Always allow on this " +
+                "network\" and choose Allow. Bastion needs it on this network later."
+        } else {
+            "If Android asks \"Allow wireless debugging on this network?\", choose Allow."
+        },
     ) {
-        StatusRow(
-            title = "No accounts on the device",
-            summary = "Bastion checks this when it connects",
-            done = false,
-            actionLabel = "Accounts",
-            onAction = { on.onOpen(SettingsShortcut.Accounts) },
-        )
+        if (!appControl) {
+            StatusRow(
+                title = "No accounts on the device",
+                summary = "Bastion checks this when it connects",
+                done = false,
+                actionLabel = "Accounts",
+                onAction = { on.onOpen(SettingsShortcut.Accounts) },
+            )
+        }
         StatusRow(
             title = if (wifi) "Wi-Fi connected" else "Connect to Wi-Fi",
             done = wifi,
@@ -351,29 +392,42 @@ private fun Pairing(on: SetupCallbacks) {
 }
 
 @Composable
-private fun Progress(label: String) {
+private fun Progress(label: String, note: String? = null) {
     Group {
         GroupContent {
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                 Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+                note?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Done() {
+private fun Done(appControl: Boolean = false) {
     Group {
         GroupContent {
             Column {
                 Text(
-                    "Bastion is now the device owner.",
+                    if (appControl) "Bastion can now control other apps." else "Bastion is now the device owner.",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    "You can turn off Wireless debugging and add your accounts back.",
+                    if (appControl) {
+                        "Wireless debugging is back to how it was. Turn on Quiet other apps or Turn off " +
+                            "animations on the Hardening page."
+                    } else {
+                        "Wireless debugging is back to how it was before setup. You can add your accounts back."
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -409,8 +463,17 @@ private val previewCallbacks = SetupCallbacks({}, {}, {}, {}, {}, {})
 private val previewChecks = PrepareChecks(wifi = true, developerOptions = true, wirelessDebugging = false)
 
 @Composable
-private fun SetupPreview(dark: Boolean, step: SetupStep, failure: SetupFailure? = null) =
-    PreviewTheme(dark) { SetupScreen(step, failure, previewChecks, previewCallbacks) }
+private fun SetupPreview(
+    dark: Boolean,
+    step: SetupStep,
+    failure: SetupFailure? = null,
+    mode: SetupMode = SetupMode.OWNER,
+) = PreviewTheme(dark) { SetupScreen(step, failure, previewChecks, previewCallbacks, mode) }
+
+@DarkPreviews @Composable private fun AppControlPrepareDark() = SetupPreview(true, SetupStep.Prepare, mode = SetupMode.APP_CONTROL)
+@LightPreview @Composable private fun AppControlGrantLight() = SetupPreview(false, SetupStep.Grant, mode = SetupMode.APP_CONTROL)
+@DarkPreviews @Composable private fun AppControlGrantDark() = SetupPreview(true, SetupStep.Grant, mode = SetupMode.APP_CONTROL)
+@LightPreview @Composable private fun AppControlDoneLight() = SetupPreview(false, SetupStep.Done, mode = SetupMode.APP_CONTROL)
 
 @DarkPreviews @Composable private fun PrepareDark() = SetupPreview(true, SetupStep.Prepare)
 @LightPreview @Composable private fun PrepareLight() = SetupPreview(false, SetupStep.Prepare)

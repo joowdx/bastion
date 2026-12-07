@@ -1,5 +1,11 @@
 package com.bastion.kiosk.ui.admin
 
+import com.bastion.kiosk.appcontrol.AppControlSetup
+import com.bastion.kiosk.appcontrol.RunFailure
+import com.bastion.kiosk.appcontrol.RunKind
+import com.bastion.kiosk.appcontrol.RunPhase
+import com.bastion.kiosk.appcontrol.RunStep
+import com.bastion.kiosk.appcontrol.StoredStatus
 import com.bastion.kiosk.auth.PinGate
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskMode
@@ -30,11 +36,34 @@ internal object PreviewAdmin {
     val starting = off.copy(switching = KioskSwitch.STARTING)
     val stopping = off.copy(switching = KioskSwitch.STOPPING)
 
+    /** App control states (006 contracts/admin-ui.md "App control status"). */
+    private val readySetup = AppControlSetup(canWriteSecureSettings = true, hasKey = true, needsRepair = false)
+    private val quietOn = on.copy(config = on.config.copy(hardening = on.config.hardening.copy(quietOtherApps = true)))
+    val quieting = quietOn.copy(
+        appControl = AppControlUi(readySetup, RunPhase.Running(RunKind.QUIET, RunStep.CLOSING)),
+    )
+    val quietDone = quietOn.copy(
+        appControl = AppControlUi(
+            readySetup,
+            status = StoredStatus(RunKind.QUIET, lastFinishedAt = 0L, closed = 4, restricted = 12, owed = 12),
+        ),
+    )
+    val stillOwed = off.copy(
+        appControl = AppControlUi(readySetup, status = StoredStatus(RunKind.RESTORE, owed = 3, failure = null)),
+    )
+    val runFailed = quietOn.copy(
+        appControl = AppControlUi(
+            readySetup.copy(needsRepair = true),
+            status = StoredStatus(RunKind.QUIET, failure = RunFailure.UNAUTHORISED),
+        ),
+    )
+
     val actions = object : AdminActions {
         override fun change(transform: (KioskConfig) -> KioskConfig) = Unit
         override fun setPin(pin: String) = Unit
         override fun openAccessibility() = Unit
         override fun openSelfProvision() = Unit
+        override fun openAppControlSetup() = Unit
         override fun start() = Unit
         override fun stop() = Unit
         override fun backToKiosk() = Unit

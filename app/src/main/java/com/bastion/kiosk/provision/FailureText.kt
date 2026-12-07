@@ -51,6 +51,8 @@ fun SetupFailure.text(context: Context): FailureText {
             context.getString(R.string.setup_fail_notifications_body),
             SettingsShortcut.Notifications,
         )
+        SetupFailure.GrantFailed ->
+            t(R.string.setup_fail_grant_title, context.getString(R.string.setup_fail_grant_body), SettingsShortcut.Developer)
         is SetupFailure.Unknown ->
             t(R.string.setup_fail_unknown_title, context.getString(R.string.setup_fail_unknown_body, systemMessage), null)
     }

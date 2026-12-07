@@ -3,15 +3,16 @@
 Bastion turns an Android phone or tablet (Android 9+) into a kiosk. As device owner it locks the
 device to one app or to a set of apps, controls the status bar and full screen, applies optional
 hardening (block safe boot, factory reset, installs, camera, volume, USB transfer, Wi-Fi and
-Bluetooth changes, keep screen on), and decides at every boot whether to come back as a kiosk.
+Bluetooth changes, keep screen on, quiet other apps, turn off animations), and decides at every
+boot whether to come back as a kiosk.
 On Samsung devices, in a build with the Knox SDK and with a Knox license, it also hides the
 system bars for any app and blocks power-off, split screen and edge panels. Settings can be
 exported to a file and imported on another device.
 
 Bastion needs no account and no cloud. Its only network use is the device's own Wireless
-debugging over 127.0.0.1 (setup without a computer) and, with kiosk off and the admin screen
-open, reading this repository's public release list to offer updates. Nothing is sent about the
-device, and nothing runs in the background or during a kiosk session.
+debugging over 127.0.0.1 (setup without a computer, and "Quiet other apps" runs when kiosk starts
+and stops) and, with kiosk off and the admin screen open, reading this repository's public
+release list to offer updates. Nothing is sent about the device.
 
 ## Build
 
@@ -73,11 +74,29 @@ and no accounts on the device (remove them first; add them back afterwards).
    open, pull down the "Enter pairing code" notification and type the code into its reply.
 4. When the notification says "Paired, return to Bastion", go back to Bastion. It connects,
    checks the device and becomes device owner.
-5. Turn Wireless debugging off again. Bastion keeps no pairing key; a new attempt needs a new
-   code. Bastion only ever connects to 127.0.0.1.
+5. Bastion puts Wireless debugging back to how it was before step 1. It keeps one pairing key,
+   wrapped by the Android Keystore, so "Quiet other apps" works without pairing again; removing
+   Bastion as device owner deletes it. Bastion only ever connects to 127.0.0.1.
 
 Then open Bastion, set an admin PIN, turn on "Bastion exit key combo" in Accessibility settings
 (required for single-app mode), choose the app(s) and tap "Start kiosk".
+
+## Quiet other apps and turn off animations (Android 11+)
+
+Admin screen → Hardening → Performance has two switches, both applied only while kiosk runs:
+
+- **Quiet other apps during kiosk** closes apps other than the kiosk apps and stops their
+  background work, then puts them back when kiosk stops. Phone, messages, keyboards, WebView,
+  Settings, the home app and core system apps are never touched.
+- **Turn off animations during kiosk** sets the three animation scales to off and restores the
+  earlier values afterwards.
+
+Both need a one-time "Set up app control" (the same pairing as "Set up without a computer"; a
+device set up that way since this release already has it). Bastion then grants itself
+`WRITE_SECURE_SETTINGS` and turns off the 7-day debugging authorisation timeout. Each quiet or
+restore run needs Wi-Fi: Bastion turns on Wireless debugging, runs a fixed list of commands over
+127.0.0.1 and turns it off again within 60 s. Kiosk start and stop never wait for a run; the admin
+home shows its progress and result. On Samsung devices, Auto Blocker must be off.
 
 ## Copy settings to another device
 

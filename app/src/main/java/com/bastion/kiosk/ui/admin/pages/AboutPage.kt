@@ -1,5 +1,9 @@
 package com.bastion.kiosk.ui.admin.pages
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -8,7 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontFamily
 import com.bastion.kiosk.R
 import com.bastion.kiosk.ui.admin.AdminActions
@@ -20,6 +30,7 @@ import com.bastion.kiosk.ui.components.BastionScaffold
 import com.bastion.kiosk.ui.components.CenterDialog
 import com.bastion.kiosk.ui.components.DialogButton
 import com.bastion.kiosk.ui.components.Group
+import com.bastion.kiosk.ui.components.GroupContent
 import com.bastion.kiosk.ui.components.InfoRow
 import com.bastion.kiosk.ui.components.WarningRow
 import com.bastion.kiosk.update.AppVersion
@@ -40,11 +51,17 @@ fun AboutPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
             InfoRow("Version", AppVersion.displayText())
             ActionRow("Open-source licences", { showLicences = true })
         }
-        if (ui.manage || ui.ownerMessage != null) {
+        val removing = ui.appControl.removingOwner
+        if (ui.manage || ui.ownerMessage != null || removing) {
             Group(footer = "Kiosk mode stops working until Bastion is set up as device owner again.") {
                 ui.ownerMessage?.let { WarningRow(it) }
+                // 006: restoring quieted apps first, for up to 60 s (contracts/admin-ui.md).
+                if (removing) RestoringApps()
                 if (ui.manage) {
-                    ActionRow("Remove Bastion as device owner", { confirmRemove = true }, destructive = true, enabled = !busy)
+                    ActionRow(
+                        "Remove Bastion as device owner", { confirmRemove = true },
+                        destructive = true, enabled = !busy && !removing,
+                    )
                 }
             }
         }
@@ -63,6 +80,20 @@ fun AboutPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
         onConfirmed = { confirmRemove = false; actions.removeOwner() },
         onDismiss = { confirmRemove = false },
     )
+}
+
+@Composable
+private fun RestoringApps() {
+    GroupContent {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        ) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text("Restoring apps…", style = MaterialTheme.typography.bodyLarge)
+        }
+    }
 }
 
 @Composable

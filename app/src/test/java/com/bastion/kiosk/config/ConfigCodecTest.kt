@@ -25,6 +25,8 @@ class ConfigCodecTest {
             disableCamera = true,
             blockWifiBluetoothChanges = true,
             grantAppPermissions = true,
+            quietOtherApps = true,
+            noAnimations = true,
         ),
         knox = KnoxOptions(
             hideSystemBars = false,
@@ -51,6 +53,7 @@ class ConfigCodecTest {
             "hardening.keep_screen_on=false", "hardening.lock_volume=true",
             "hardening.block_usb_transfer=true", "hardening.block_app_installs=true",
             "hardening.disable_camera=true", "hardening.block_wifi_bluetooth_changes=true",
+            "hardening.quiet_other_apps=true", "hardening.no_animations=true",
             "knox.hide_system_bars=false", "knox.block_multi_window=false",
             "knox.block_edge_and_task_manager=false", "knox.block_power_off=true",
         ).forEach { assertTrue("missing $it", text.lines().contains(it)) }
@@ -92,6 +95,9 @@ class ConfigCodecTest {
     @Test fun `encode never writes device state or the knox license`() {
         val keys = lines(ConfigBundle(custom, pin)).filterNot { it.startsWith("#") }.map { it.substringBefore('=') }
         listOf("active", "changed_at", "previous_launcher", "knox_license_key", "knox_status", "failed_attempts", "lockout_until", "pin")
+            .forEach { assertFalse("leaked $it", it in keys) }
+        // 006: the restriction record, the stored adb key and run status are device state too.
+        listOf("restricted", "animation_scales", "previous_connection_time", "debugging_on_since", "adb_key", "failed_apps")
             .forEach { assertFalse("leaked $it", it in keys) }
     }
 

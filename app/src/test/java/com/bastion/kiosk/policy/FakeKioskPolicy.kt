@@ -29,4 +29,6 @@ class FakeKioskPolicy(var deviceOwner: Boolean = true) : KioskPolicy {
     }
     override fun hasUserRestriction(key: String) = key in restrictions
     override fun clearDeviceOwner(): Boolean { calls += "clearOwner"; deviceOwner = false; return true }
+    var admins = listOf("com.bastion.kiosk")
+    override fun activeAdminPackages() = admins
 }

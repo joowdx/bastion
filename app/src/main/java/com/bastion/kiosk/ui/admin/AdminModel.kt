@@ -1,5 +1,8 @@
 package com.bastion.kiosk.ui.admin
 
+import com.bastion.kiosk.appcontrol.AppControlSetup
+import com.bastion.kiosk.appcontrol.RunPhase
+import com.bastion.kiosk.appcontrol.StoredStatus
 import com.bastion.kiosk.auth.PinGate
 import com.bastion.kiosk.config.ImportPreview
 import com.bastion.kiosk.config.KioskConfig
@@ -21,6 +24,17 @@ data class UpdateUi(
     val error: String? = null,
 )
 
+/** What the app control rows and status card show (006 contracts/admin-ui.md). */
+data class AppControlUi(
+    val setup: AppControlSetup = AppControlSetup.NOT_READY,
+    val phase: RunPhase = RunPhase.Idle,
+    val status: StoredStatus = StoredStatus(),
+    /** Labels for [StoredStatus.failedApps]. */
+    val failedLabels: List<String> = emptyList(),
+    /** Remove device owner is restoring apps first (up to 60 s). */
+    val removingOwner: Boolean = false,
+)
+
 /** Result line shown under Export / Import (002 FR-014). */
 data class TransferMessage(val text: String, val isError: Boolean = false)
 
@@ -40,6 +54,7 @@ data class AdminUi(
     val ownerMessage: String?,
     /** The running start or stop, if any (007 data-model.md KioskSwitch). */
     val switching: KioskSwitch = KioskSwitch.IDLE,
+    val appControl: AppControlUi = AppControlUi(),
 ) {
     /** Kiosk off and Bastion able to manage the device (004 FR-009a). */
     val manage: Boolean get() = !state.active && deviceOwner
@@ -60,6 +75,7 @@ interface AdminActions {
     fun setPin(pin: String)
     fun openAccessibility()
     fun openSelfProvision()
+    fun openAppControlSetup()
     fun start()
     fun stop()
     fun backToKiosk()

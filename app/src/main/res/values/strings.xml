@@ -36,6 +36,8 @@
     <string name="setup_fail_lost_body">Wireless debugging stopped, often because Wi-Fi changed. Turn Wireless debugging back on and pair again with a new code.</string>
     <string name="setup_fail_notifications_title">Notifications are off for Bastion</string>
     <string name="setup_fail_notifications_body">The pairing code is entered from a notification. Allow notifications for Bastion, then try again.</string>
+    <string name="setup_fail_grant_title">Could not allow app control</string>
+    <string name="setup_fail_grant_body">Android didn\'t give Bastion permission to change system settings. Try again; if it keeps failing, turn Wireless debugging off and on and pair again.</string>
     <string name="setup_fail_unknown_title">Could not become device owner</string>
     <string name="setup_fail_unknown_body">Android refused the request. Its message: %1$s</string>
 </resources>

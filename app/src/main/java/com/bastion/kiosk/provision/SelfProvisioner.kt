@@ -1,5 +1,8 @@
 package com.bastion.kiosk.provision
 
+import com.bastion.kiosk.appcontrol.RestrictionStore
+import com.bastion.kiosk.appcontrol.SavedValue
+import com.bastion.kiosk.appcontrol.SecureSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,12 +25,23 @@ sealed interface CodeResult {
 /**
  * Runs one setup attempt over an [AdbShell]: pair, connect, read-only checks, then
  * `dpm set-device-owner` (contracts/adb-commands.md). Owns the [SetupState].
+ *
+ * 006: after device owner (or, in [SetupMode.APP_CONTROL], right after connect) it grants
+ * `WRITE_SECURE_SETTINGS`, turns the adb authorisation timeout off (saving the earlier value
+ * first, research R2) and at Done puts Wireless debugging back to how it was at Prepare.
+ * [settings] and [records] are null in tests that don't cover 006.
  */
 class SelfProvisioner(
     private val shell: AdbShell,
     private val ownPackage: String = OWN_PACKAGE,
+    val mode: SetupMode = SetupMode.OWNER,
+    private val settings: SecureSettings? = null,
+    private val records: RestrictionStore? = null,
 ) {
-    private val _state = MutableStateFlow(SetupState())
+    private val _state = MutableStateFlow(SetupState(mode = mode))
+
+    /** `adb_wifi_enabled` when the attempt opened (Prepare), put back at Done. */
+    private val debuggingAtPrepare: String? = settings?.get(SecureSettings.ADB_WIFI_ENABLED)
     val state: StateFlow<SetupState> = _state.asStateFlow()
     private val mutex = Mutex()
     @Volatile private var closed = false
@@ -67,15 +81,18 @@ class SelfProvisioner(
     suspend fun finish(connectPort: Int?) = mutex.withLock {
         if (closed) return@withLock
         val now = state.value
-        if (now.step == SetupStep.Failed && now.failure?.retryFrom == SetupStep.Check) dispatch(SetupEvent.Retry)
+        if (now.step == SetupStep.Failed && now.retryStep in AFTER_CONNECT) dispatch(SetupEvent.Retry)
         try {
             if (state.value.step == SetupStep.Connect) {
                 if (connectPort == null) return@withLock fail(SetupFailure.WirelessDebuggingOff)
                 shell.connect(connectPort)
                 dispatch(SetupEvent.Connected)
             }
-            if (state.value.step != SetupStep.Check) return@withLock
-            runChecksAndProvision()
+            when (state.value.step) {
+                SetupStep.Check -> runChecksAndProvision()
+                SetupStep.Grant -> runGrant()
+                else -> Unit
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: IOException) {
@@ -91,6 +108,8 @@ class SelfProvisioner(
         val owner = DeviceChecks.parseDeviceOwner(shell.run(AllowedCommand.OWNERS))
         if (owner == ownPackage) {
             grantExitInfo()
+            setUpAppControl()
+            putDebuggingBack()
             return dispatch(SetupEvent.AlreadyOwner)
         }
         if (owner != null) return fail(SetupFailure.OtherDeviceOwner(owner))
@@ -98,6 +117,8 @@ class SelfProvisioner(
         when (val result = DeviceChecks.parseSetOwner(shell.run(AllowedCommand.SET_OWNER))) {
             SetOwnerResult.Provisioned -> {
                 grantExitInfo()
+                setUpAppControl()
+                putDebuggingBack()
                 dispatch(SetupEvent.Provisioned)
             }
             SetOwnerResult.AccountsBlocked ->
@@ -119,6 +140,52 @@ class SelfProvisioner(
         }
     }
 
+    /** App-control mode: the grant must succeed; failure retries from Grant. */
+    private suspend fun runGrant() {
+        if (!setUpAppControl()) return fail(SetupFailure.GrantFailed)
+        records?.clearFailure()
+        putDebuggingBack()
+        dispatch(SetupEvent.Granted)
+    }
+
+    /**
+     * Grants `WRITE_SECURE_SETTINGS` (006 contracts/adb-commands.md), then turns the adb
+     * authorisation timeout off. True when the permission is in place. In owner mode this is
+     * best effort: device owner succeeds without it, and "Set up app control" can finish later.
+     */
+    private suspend fun setUpAppControl(): Boolean {
+        val output = try {
+            shell.run(AllowedCommand.GRANT_SECURE_SETTINGS)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            if (mode == SetupMode.APP_CONTROL) throw e
+            return false
+        } catch (_: Exception) {
+            return false
+        }
+        val s = settings ?: return output.isBlank()
+        if (output.isNotBlank() || !s.canWrite()) return false
+        turnOffAuthorisationTimeout(s)
+        return true
+    }
+
+    /** research R2: save the earlier value once (a redone setup keeps the first), then write 0. */
+    private suspend fun turnOffAuthorisationTimeout(s: SecureSettings) {
+        val store = records ?: return
+        if (store.previousConnectionTime() == null) {
+            store.setPreviousConnectionTime(SavedValue(s.get(SecureSettings.ADB_ALLOWED_CONNECTION_TIME)))
+        }
+        s.put(SecureSettings.ADB_ALLOWED_CONNECTION_TIME, NEVER_EXPIRE)
+    }
+
+    /** Done: Wireless debugging goes back to how it was at Prepare (contracts/admin-ui.md). */
+    private fun putDebuggingBack() {
+        val s = settings ?: return
+        if (debuggingAtPrepare == ON || !s.canWrite()) return
+        if (s.get(SecureSettings.ADB_WIFI_ENABLED) == ON) s.put(SecureSettings.ADB_WIFI_ENABLED, OFF)
+    }
+
     /** Ends the attempt: cancels it if still running and closes the connection (FR-011). */
     fun close() {
         closed = true
@@ -133,6 +200,10 @@ class SelfProvisioner(
 
     companion object {
         const val OWN_PACKAGE = "com.bastion.kiosk"
+        private const val ON = "1"
+        private const val OFF = "0"
+        private const val NEVER_EXPIRE = "0"
+        private val AFTER_CONNECT = setOf(SetupStep.Check, SetupStep.Grant)
 
         /** Exactly 6 digits after trimming (spaces inside are allowed and dropped), else null. */
         fun normalizeCode(code: String): String? =

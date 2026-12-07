@@ -2,6 +2,12 @@ package com.bastion.kiosk
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
+import com.bastion.kiosk.appcontrol.AppControl
 import com.bastion.kiosk.config.Appearance
 import com.bastion.kiosk.ui.theme.AppearanceSync
 import com.bastion.kiosk.config.KioskConfigStore
@@ -15,16 +21,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** Manual wiring; no DI framework (constitution VI). */
 class BastionApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store by lazy { KioskConfigStore(this) }
     val knox: KnoxPolicy by lazy { KnoxPolicyFactory.create(this) }
-    val controller by lazy { KioskController(this, store, DpmKioskPolicy(this), knox, Dispatchers.IO) }
+    val controller: KioskController by lazy {
+        KioskController(this, store, DpmKioskPolicy(this), knox, Dispatchers.IO, appControl = { appControl })
+    }
+
+    /** 006: quiet other apps and animations during kiosk (research R7). */
+    val appControl: AppControl by lazy { AppControl(this, store, controller, scope) }
     val updates by lazy { UpdateManager(this, store, controller) }
 
     /** Bastion's appearance choice, shared by every screen's theme (data-model.md KioskConfig.appearance). */
@@ -36,6 +49,57 @@ class BastionApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppearanceSync.start(this)
+        startAppControl()
+    }
+
+    /** What the scheduling collector watches (research R7). */
+    private data class AppControlKey(
+        val active: Boolean,
+        val kioskPackages: List<String>,
+        val quiet: Boolean,
+        val noAnimations: Boolean,
+    )
+
+    /**
+     * 006 T030. Kiosk start and stop never wait on app control: they write `active`, and this
+     * collector schedules the Wi-Fi-gated job (FR-008, SC-002). Every way out ends in
+     * `store.setActive(false)`, including `BastionAdminReceiver.onDisabled`, so it covers them all.
+     */
+    private fun startAppControl() {
+        if (Build.VERSION.SDK_INT < 30) return // No Wireless debugging (plan Target Platform).
+        scope.launch {
+            appControl.debuggingOffIfOwed() // research R9: a crash or reboot mid-run
+            if (appControl.records.restricted().isNotEmpty() || store.state().active) appControl.schedule("app start")
+        }
+        scope.launch {
+            var last: AppControlKey? = null
+            combine(store.state, store.config) { state, config ->
+                AppControlKey(state.active, config.cleanPackages(packageName), config.hardening.quietOtherApps, config.hardening.noAnimations)
+            }.distinctUntilChanged().collect { key ->
+                val before = last
+                last = key
+                if (before == null) return@collect
+                val owed = appControl.records.restricted().isNotEmpty()
+                if (key.quiet || before.quiet || owed) appControl.schedule("state changed")
+                if (key.active && !before.active && key.quiet) appControl.scheduleResweep() // spec SC-001
+            }
+        }
+        // research R5: a re-sweep at every Wi-Fi reconnect during kiosk.
+        val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
+                wifi,
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        scope.launch {
+                            appControl.onWifiConnected()
+                            val config = store.config()
+                            if (store.state().active && config.hardening.quietOtherApps) appControl.schedule("wifi")
+                        }
+                    }
+                },
+            )
+        }
     }
 
     companion object {

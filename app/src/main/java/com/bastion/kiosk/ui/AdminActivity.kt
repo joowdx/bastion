@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.bastion.kiosk.BastionApp
+import com.bastion.kiosk.appcontrol.AppControlSetup
+import com.bastion.kiosk.appcontrol.StoredStatus
 import com.bastion.kiosk.auth.AdminSession
 import com.bastion.kiosk.auth.PinGate
 import com.bastion.kiosk.auth.PinHasher
@@ -34,10 +37,12 @@ import com.bastion.kiosk.ui.admin.AdminActions
 import com.bastion.kiosk.ui.admin.AdminNav
 import com.bastion.kiosk.ui.admin.AdminNavState
 import com.bastion.kiosk.ui.admin.AdminUi
+import com.bastion.kiosk.ui.admin.AppControlUi
 import com.bastion.kiosk.ui.admin.TransferMessage
 import com.bastion.kiosk.ui.admin.UpdateUi
 import com.bastion.kiosk.ui.admin.pages.message
 import com.bastion.kiosk.ui.admin.rememberAdminNav
+import com.bastion.kiosk.ui.apps.AppLabels
 import com.bastion.kiosk.ui.setup.SelfProvisionActivity
 import com.bastion.kiosk.ui.theme.BastionTheme
 import com.bastion.kiosk.update.CheckResult
@@ -59,6 +64,9 @@ open class AdminActivity : ComponentActivity() {
     private var transferMessage by mutableStateOf<TransferMessage?>(null)
     private var pendingImport by mutableStateOf<Pair<ConfigBundle, ImportPreview>?>(null)
     private var ownerMessage by mutableStateOf<String?>(null)
+    private var appSetup by mutableStateOf(AppControlSetup.NOT_READY)
+    private var failedLabels by mutableStateOf<List<String>>(emptyList())
+    private var removingOwner by mutableStateOf(false)
     private var checking by mutableStateOf(false)
     private var checkResult by mutableStateOf<String?>(null)
     private var installState by mutableStateOf<InstallState?>(null)
@@ -100,6 +108,11 @@ open class AdminActivity : ComponentActivity() {
         override fun openSelfProvision() {
             keepPage = true
             startActivity(Intent(this@AdminActivity, SelfProvisionActivity::class.java))
+        }
+
+        override fun openAppControlSetup() {
+            keepPage = true
+            startActivity(SelfProvisionActivity.appControlIntent(this@AdminActivity))
         }
 
         override fun start() {
@@ -156,6 +169,9 @@ open class AdminActivity : ComponentActivity() {
                     val knox by app.store.knoxLicense.collectAsState(initial = null)
                     val updates by app.store.updateState.collectAsState(initial = null)
                     val switching by app.controller.switching.collectAsState()
+                    val runPhase by app.appControl.phase.collectAsState()
+                    val runStatus by app.appControl.status.collectAsState(initial = StoredStatus())
+                    LaunchedEffect(runStatus) { refreshAppControl(runStatus) }
                     val navState = rememberAdminNav()
                     SideEffect { nav = navState }
                     val c = config
@@ -176,11 +192,26 @@ open class AdminActivity : ComponentActivity() {
                             pendingImport = pendingImport?.second,
                             ownerMessage = ownerMessage,
                             switching = switching,
+                            appControl = AppControlUi(
+                                setup = appSetup,
+                                phase = runPhase,
+                                status = runStatus,
+                                failedLabels = failedLabels,
+                                removingOwner = removingOwner,
+                            ),
                         )
                         AdminNav(navState, ui, actions)
                     }
                 }
             }
+        }
+    }
+
+    /** 006: setup readiness and the failed apps' labels, read off the main thread. */
+    private suspend fun refreshAppControl(status: StoredStatus) {
+        appSetup = app.appControl.setup()
+        failedLabels = withContext(Dispatchers.IO) {
+            status.failedApps.map { AppLabels.get(this@AdminActivity, it) }
         }
     }
 
@@ -209,6 +240,8 @@ open class AdminActivity : ComponentActivity() {
         keepPage = false
         comboOn = ComboKeyService.isEnabled(this)
         deviceOwner = app.controller.isDeviceOwner()
+        // Setup may have finished in SelfProvisionActivity (006 T040).
+        lifecycleScope.launch { appSetup = app.appControl.setup() }
         lifecycleScope.launch {
             if (app.store.state().active && !AdminSession.isUnlocked()) {
                 openPin()
@@ -377,9 +410,21 @@ open class AdminActivity : ComponentActivity() {
     private fun removeOwner() {
         ownerMessage = null
         lifecycleScope.launch {
-            val removed = app.controller.removeDeviceOwner()
+            // Restores quieted apps first, for up to 60 s (006 T036, contracts/admin-ui.md).
+            removingOwner = true
+            val result = try {
+                app.controller.removeDeviceOwner()
+            } finally {
+                removingOwner = false
+            }
             deviceOwner = app.controller.isDeviceOwner()
-            if (!removed) ownerMessage = "Bastion could not remove itself as device owner."
+            val owed = result.stillOwed.map { AppLabels.get(this@AdminActivity, it) }
+            ownerMessage = when {
+                !result.removed -> "Bastion could not remove itself as device owner."
+                owed.isNotEmpty() -> "Still restricted: ${owed.joinToString(", ")}. Clear their " +
+                    "background restriction in Settings › Apps."
+                else -> null
+            }
         }
     }
 

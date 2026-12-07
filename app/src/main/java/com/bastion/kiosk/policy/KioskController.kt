@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import com.bastion.kiosk.appcontrol.AppControl
 import com.bastion.kiosk.boot.BootAction
 import com.bastion.kiosk.boot.BootDecider
 import com.bastion.kiosk.config.KioskConfig
@@ -29,6 +30,9 @@ import kotlinx.coroutines.withContext
 
 enum class StartProblem { NOT_DEVICE_OWNER, NO_PIN, NO_APPS, COMBO_SERVICE_OFF }
 
+/** 006 T036: whether Bastion gave up device owner, and the apps whose restriction is still owed. */
+data class OwnerRemoval(val removed: Boolean, val stillOwed: List<String> = emptyList())
+
 /** Starts, stops and re-applies kiosk mode; the only caller of [KioskPolicy] and [KnoxPolicy]. */
 class KioskController(
     private val context: Context,
@@ -37,6 +41,8 @@ class KioskController(
     private val knox: KnoxPolicy,
     /** Where every policy and Knox call runs, so a switch never blocks the UI (007 research R1). */
     private val io: CoroutineDispatcher,
+    /** 006 app control (animations in [applyPlan], restore before owner removal); null in tests. */
+    private val appControl: () -> AppControl? = { null },
 ) {
     private val self = context.packageName
     private val planner = KioskPlanner(self)
@@ -50,6 +56,12 @@ class KioskController(
     @Volatile private var filePicker: String? = null
 
     fun isDeviceOwner() = policy.isDeviceOwner()
+
+    /** The file picker let into lock task right now, if any; 006 never quiets it. */
+    fun filePickerPackage(): String? = filePicker
+
+    /** Active device admins, through [KioskPolicy] (006 research R8). */
+    fun activeAdminPackages(): List<String> = policy.activeAdminPackages()
 
     suspend fun startProblems(config: KioskConfig? = null): List<StartProblem> = buildList {
         @Suppress("NAME_SHADOWING") val config = config ?: store.config()
@@ -77,6 +89,8 @@ class KioskController(
                     val config = store.config()
                     val problems = startProblems(config)
                     if (problems.isNotEmpty()) return@withLock problems
+                    // 006 T031 (research R7): quieting other apps adds no wait here. Writing
+                    // `active` is all it takes; BastionApp's collector schedules the job.
                     store.setActive(true)
                     applyPlan(config, active = true)
                     log("on-plan", t0)
@@ -161,14 +175,21 @@ class KioskController(
     }
 
     /**
-     * Stops kiosk mode and gives up device owner (004 FR-015). Refused while kiosk is on; returns
-     * true once Bastion is no longer device owner.
+     * Stops kiosk mode and gives up device owner (004 FR-015). Refused while kiosk is on.
+     *
+     * 006 T036: after [stop], waits up to 60 s for the restore run ("Restoring apps…" shows
+     * through `AppControl.phase`), puts the adb authorisation timeout back, deletes the stored
+     * key, then clears device owner. Returns the apps still restricted so the admin can see them.
      */
-    suspend fun removeDeviceOwner(): Boolean {
-        if (!policy.isDeviceOwner()) return true
-        if (!UpdatePolicy.mayRemoveOwner(kioskActive = store.state().active)) return false
+    suspend fun removeDeviceOwner(): OwnerRemoval {
+        if (!policy.isDeviceOwner()) return OwnerRemoval(removed = true)
+        if (!UpdatePolicy.mayRemoveOwner(kioskActive = store.state().active)) return OwnerRemoval(removed = false)
         stop()
-        return mutex.withLock { withContext(io) { policy.clearDeviceOwner() } }
+        val control = appControl()
+        val owed = control?.restoreForOwnerRemoval().orEmpty()
+        control?.forgetSetup()
+        val removed = mutex.withLock { withContext(io) { policy.clearDeviceOwner() } }
+        return OwnerRemoval(removed, owed)
     }
 
     /** Is [key] set right now? Lets the updater lift the install block for one session. */
@@ -217,6 +238,8 @@ class KioskController(
     }
 
     private suspend fun applyPlan(config: KioskConfig, active: Boolean) = withContext(io) {
+        // 006 T043: animations off during kiosk, back afterwards. Settings only, no adb (R7).
+        appControl()?.animations?.apply(off = active && config.hardening.noAnimations)
         if (!policy.isDeviceOwner()) return@withContext
         val knoxReady = knox.isAvailable() &&
             store.knoxLicense.first().status == KnoxStatus.ACTIVE

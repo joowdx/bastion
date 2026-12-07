@@ -143,6 +143,6 @@ class PairingCodeReceiver : BroadcastReceiver() {
 
     private companion object {
         const val BUDGET_MS = 9_000L
-        val PAST_PAIRING = setOf(SetupStep.Connect, SetupStep.Check, SetupStep.Provision, SetupStep.Done)
+        val PAST_PAIRING = setOf(SetupStep.Connect, SetupStep.Check, SetupStep.Provision, SetupStep.Grant, SetupStep.Done)
     }
 }

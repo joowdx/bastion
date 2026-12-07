@@ -106,6 +106,9 @@ class DpmKioskPolicy(private val context: Context) : KioskPolicy {
         false
     }
 
+    override fun activeAdminPackages(): List<String> =
+        runCatching { dpm.activeAdmins?.map { it.packageName } }.getOrNull().orEmpty()
+
     /** One failed call is logged and never stops the rest (contracts/kiosk-policy.md). */
     private inline fun guard(what: String, block: () -> Unit) {
         try {

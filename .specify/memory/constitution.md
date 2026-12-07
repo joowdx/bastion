@@ -1,11 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: 1.3.0 → 1.4.0 (MINOR: principle III exception for admin-only update checks
-  and downloads from the project's public release page; Platform Constraints name the release
-  channel; 004-versioned-releases)
+- Version change: 1.4.0 → 1.5.0 (MINOR: principle III loopback exception widened from
+  self-provisioning only to also cover the one-time "Set up app control" step and short
+  automated quiet/restore runs around kiosk start and stop, with conditions; 006-quiet-background-apps)
 - Modified principles: III. Local and Offline-First
 - Templates: plan/spec/tasks templates need no change
-- Earlier: 1.2.0 → 1.3.0 (principle III loopback exception for self-provisioning);
+- Earlier: 1.3.0 → 1.4.0 (principle III exception for admin-only update checks);
+  1.2.0 → 1.3.0 (principle III loopback exception for self-provisioning);
   1.0.0 → 1.2.0 (principle I accessibility exception; principle III Knox license
   exception; compile SDK 37.2); template → 1.0.0 (initial ratification)
 - Principles added: I. Device Owner Is the Only Enforcement Path; II. No Lockout (NON-NEGOTIABLE);
@@ -58,10 +59,19 @@ data on it.
 - One exception: activating an optional Samsung Knox license goes through the device's own Knox
   agent to Samsung's license server. Bastion MUST NOT request the INTERNET permission for it,
   and every non-Knox feature MUST keep working with no network.
-- One exception: Bastion MAY hold the INTERNET permission solely so that its one-time
-  self-provisioning can talk to the device's own Wireless debugging service over the loopback
-  address. Sockets MUST connect only to the loopback address, MUST be open only while the
-  admin is running self-provisioning.
+- One exception: Bastion MAY hold the INTERNET permission solely to talk to the device's own
+  Wireless debugging service over the loopback address, and only (a) during one-time
+  self-provisioning, (b) during the admin's one-time "Set up app control" step, and (c) during
+  short automated runs that quiet or restore other apps around kiosk start and stop.
+  - Sockets MUST connect only to the loopback address and MUST be open only for the duration
+    of one of those runs.
+  - Only a fixed, reviewed list of commands MAY be sent; any other command MUST be refused
+    before it reaches the socket.
+  - Bastion MAY turn Wireless debugging on only for the run and MUST turn it back off within
+    60 seconds; if it was already on when the run started, Bastion MUST leave it on.
+  - Starting kiosk, stopping kiosk and every way out of kiosk MUST NOT wait for or depend on
+    these runs.
+  - No device data MAY leave the device through this connection.
 - One exception: Bastion MAY reach the project's public release page over the internet solely
   to check for a newer Bastion release and download its package. This MUST happen only while
   kiosk mode is off and the admin screen is open (automatically at most once per 24 hours, or
@@ -131,4 +141,4 @@ Rationale: the feature set is still being discovered; small surfaces are easier 
   wording.
 - Reviews of each feature MUST confirm compliance with principles I, II and V.
 
-**Version**: 1.4.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06
+**Version**: 1.5.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-07

@@ -29,6 +29,12 @@
     <uses-permission
         android:name="android.permission.DUMP"
         tools:ignore="ProtectedPermissions" />
+    <!-- 006: granted over Bastion's own adb at setup (`pm grant`, research R11). Lets Bastion turn
+         Wireless debugging on for a quiet/restore run and off again, turn off the adb
+         authorisation timeout, and set the animation scales (constitution III v1.5.0). -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <queries>
         <intent>
@@ -156,6 +162,12 @@
         <receiver
             android:name=".update.UpdateInstallReceiver"
             android:exported="false" />
+
+        <!-- 006 quiet/restore runs and the Wireless debugging watchdog (research R7, R9). -->
+        <service
+            android:name=".appcontrol.AppControlJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- adb-only recovery (R8): DUMP is held by the shell, not by apps. -->
         <receiver

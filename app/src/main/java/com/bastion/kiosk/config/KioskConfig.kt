@@ -26,6 +26,10 @@ data class Hardening(
     val disableCamera: Boolean = false,
     val blockWifiBluetoothChanges: Boolean = false,
     val grantAppPermissions: Boolean = false,
+    /** 006 FR-001: close other apps and restrict their background work during kiosk. */
+    val quietOtherApps: Boolean = false,
+    /** 006 FR-015: animation scales at 0 during kiosk. */
+    val noAnimations: Boolean = false,
 )
 
 /** Samsung-only extras, applied only when Knox is available and licensed (research R9). */

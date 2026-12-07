@@ -1,7 +1,10 @@
 package com.bastion.kiosk.provision
 
 import android.os.Build
+import com.bastion.kiosk.appcontrol.AppBatch
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
+import io.github.muntashirakon.adb.AdbAuthenticationFailedException
+import io.github.muntashirakon.adb.AdbPairingRequiredException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,10 +19,13 @@ import javax.net.ssl.SSLException
 
 /**
  * [AdbShell] over libadb (research R1). The host is a private constant: this class can only
- * reach this device's own Wireless debugging (research R4, FR-006, constitution III).
+ * reach this device's own Wireless debugging (research R4, FR-006, constitution III). Every
+ * command passes [checkedShell] before the socket, so only the reviewed list is ever sent.
  *
  * TLS 1.3 with keying-material export comes from the bundled Conscrypt, which libadb finds by
  * reflection (`org.conscrypt.Conscrypt`; research R2).
+ *
+ * [keys] supplies the key pair: since 006 it is the stored key ([StoredAdbKey], research R3).
  */
 class LibAdbShell(keys: () -> AdbKeys) : AdbShell {
 
@@ -60,15 +66,28 @@ class LibAdbShell(keys: () -> AdbKeys) : AdbShell {
             manager.connect(LOOPBACK, port)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: AdbPairingRequiredException) {
+            // libadb's reading of adbd refusing the TLS client key: the key isn't paired (006).
+            throw Unauthorised(e)
+        } catch (e: AdbAuthenticationFailedException) {
+            throw Unauthorised(e)
         } catch (e: Exception) {
             throw ConnectionLost(e)
         }
         if (!connected) throw ConnectionLost()
     }
 
-    override suspend fun run(command: AllowedCommand): String = withContext(Dispatchers.IO) {
+    override suspend fun run(command: ShellCommand): String = runShell(command.checkedShell())
+
+    override suspend fun runBatch(batch: AppBatch): List<Result<String>> {
+        batch.commands.forEach { it.checkedShell() }
+        return batch.split(runShell(batch.render()))
+    }
+
+    /** [shell] has already passed [checkedShell] (or is a batch of commands that each did). */
+    private suspend fun runShell(shell: String): String = withContext(Dispatchers.IO) {
         try {
-            manager.openStream("shell:" + command.shell).use { stream ->
+            manager.openStream("shell:$shell").use { stream ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(8192)
                 while (true) {
@@ -105,9 +124,11 @@ class LibAdbShell(keys: () -> AdbKeys) : AdbShell {
 
         /**
          * libadb builds its TLS context once per process (`SslUtils.sslContext`) with the first
-         * key it sees. A later session's new key would then be sent in the pairing message while
-         * TLS still presents the first certificate, so adbd rejects the connect. Clear the cache
-         * so each session uses its own key; if that fails, reuse the key libadb already holds.
+         * key it sees. Since 006 there is one stored key per device (research R3), so this only
+         * matters when the key is replaced: after its file is deleted (owner removal, cleared
+         * data) and setup makes a new one in the same process. A stale context would present the
+         * old certificate while pairing sends the new key, and adbd would reject the connect.
+         * Clear the cache so the current key is used; if that fails, reuse the key libadb holds.
          */
         @Synchronized
         fun sessionKeys(generate: () -> AdbKeys): AdbKeys {

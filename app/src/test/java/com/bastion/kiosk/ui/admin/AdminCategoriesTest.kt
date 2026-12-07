@@ -83,10 +83,10 @@ class AdminCategoriesTest {
 
     @Test fun `hardening summary counts switches that are on`() {
         val none = Hardening(blockSafeBoot = false, blockFactoryReset = false, keepScreenOn = false)
-        assertEquals("0 of 9 on", summary(HARDENING, input(KioskConfig(hardening = none))))
-        assertEquals("3 of 9 on", summary(HARDENING, input(KioskConfig(hardening = Hardening()))))
-        val all = Hardening(true, true, true, true, true, true, true, true, true)
-        assertEquals("9 of 9 on", summary(HARDENING, input(KioskConfig(hardening = all))))
+        assertEquals("0 of 11 on", summary(HARDENING, input(KioskConfig(hardening = none))))
+        assertEquals("3 of 11 on", summary(HARDENING, input(KioskConfig(hardening = Hardening()))))
+        val all = Hardening(true, true, true, true, true, true, true, true, true, true, true)
+        assertEquals("11 of 11 on", summary(HARDENING, input(KioskConfig(hardening = all))))
     }
 
     @Test fun `transfer summary is static`() {

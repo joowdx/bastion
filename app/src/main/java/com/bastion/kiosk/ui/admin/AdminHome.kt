@@ -124,6 +124,7 @@ fun AdminHome(
                     WarningRow(StartProblem.NO_APPS.message(), onClick = { onOpen(AdminCategory.KIOSK) })
                 }
             }
+            if (ui.showAppControl()) AppControlStatus(ui, actions, active)
             val comboNeeded = ui.config.mode == KioskMode.SINGLE_APP
             if (!ui.hasPin || (comboNeeded && !ui.comboOn)) {
                 SetupChecklist(
@@ -181,3 +182,15 @@ private fun AdminHomeStoppingDark() = PreviewTheme(true) { AdminHome(PreviewAdmi
 
 @LightPreview @Composable
 private fun AdminHomeStoppingLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.stopping, PreviewAdmin.actions, null) {} }
+
+@DarkPreviews @Composable
+private fun AdminHomeQuietingDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.quieting, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeQuietDoneLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.quietDone, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeStillOwedLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.stillOwed, PreviewAdmin.actions, null) {} }
+
+@DarkPreviews @Composable
+private fun AdminHomeRunFailedDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.runFailed, PreviewAdmin.actions, null) {} }

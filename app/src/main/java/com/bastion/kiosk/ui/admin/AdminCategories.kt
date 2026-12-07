@@ -96,6 +96,7 @@ object AdminCategories {
         listOf(
             blockSafeBoot, blockFactoryReset, keepScreenOn, lockVolume, blockUsbTransfer,
             blockAppInstalls, disableCamera, blockWifiBluetoothChanges, grantAppPermissions,
+            quietOtherApps, noAnimations,
         )
     }
 }

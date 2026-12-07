@@ -65,6 +65,8 @@ object ConfigCodec {
             { it.grantAppPermissions },
             { h, v -> h.copy(grantAppPermissions = v) },
         ),
+        hardening("quiet_other_apps", { it.quietOtherApps }, { h, v -> h.copy(quietOtherApps = v) }),
+        hardening("no_animations", { it.noAnimations }, { h, v -> h.copy(noAnimations = v) }),
         knox("hide_system_bars", { it.hideSystemBars }, { k, v -> k.copy(hideSystemBars = v) }),
         knox("block_multi_window", { it.blockMultiWindow }, { k, v -> k.copy(blockMultiWindow = v) }),
         knox(

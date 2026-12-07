@@ -11,6 +11,8 @@ class BastionAdminReceiver : DeviceAdminReceiver() {
     /** Device owner removed: kiosk can no longer be enforced, so record it as off. */
     override fun onDisabled(context: Context, intent: Intent) {
         val app = BastionApp.from(context)
+        // 006 T035: setActive(false) is enough to restore quieted apps; BastionApp's collector
+        // sees it and schedules the restore run (research R7).
         val pending = goAsync()
         app.scope.launch {
             try { app.store.setActive(false) } finally { pending.finish() }

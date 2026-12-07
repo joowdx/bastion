@@ -71,4 +71,40 @@ class SelfProvisionFlowTest {
         assertEquals(Pair, s.failedFrom)
         assertEquals(SetupFailure.NoWifi, s.failure)
     }
+
+    // --- 006 app-control mode (contracts/admin-ui.md "Set up app control") ---
+
+    private fun app(step: SetupStep) = SetupState(step, mode = SetupMode.APP_CONTROL)
+
+    @Test fun appControlForwardPathHasGrantAndNoChecks() {
+        var s = SetupState(mode = SetupMode.APP_CONTROL)
+        listOf(Ready to Pair, Paired to Connect, Connected to Grant, Granted to Done)
+            .forEach { (e, expected) -> s = reduce(s, e); assertEquals(expected, s.step) }
+        assertEquals(SetupMode.APP_CONTROL, s.mode)
+    }
+
+    @Test fun appControlIgnoresCheckAndProvisionEvents() {
+        assertEquals(app(Grant), reduce(app(Grant), ChecksPassed))
+        assertEquals(app(Grant), reduce(app(Grant), Provisioned))
+        assertEquals(app(Grant), reduce(app(Grant), AlreadyOwner))
+    }
+
+    @Test fun ownerModeIgnoresGranted() = assertEquals(at(Check), reduce(at(Check), Granted))
+
+    @Test fun appControlFailureAtGrantRetriesFromGrant() {
+        val failed = reduce(app(Grant), Fail(SetupFailure.GrantFailed))
+        assertEquals(Failed, failed.step)
+        assertEquals(Grant, failed.failedFrom)
+        assertEquals(app(Grant), reduce(failed, Retry))
+    }
+
+    @Test fun appControlUnknownFailureRetriesFromGrantNotCheck() {
+        val failed = reduce(app(Grant), Fail(SetupFailure.Unknown("x")))
+        assertEquals(app(Grant), reduce(failed, Retry))
+    }
+
+    @Test fun appControlKeepsModeThroughPairingRetry() {
+        val failed = reduce(app(Pair), Fail(SetupFailure.WrongCode))
+        assertEquals(app(Pair), reduce(failed, Retry))
+    }
 }

@@ -91,6 +91,9 @@
 - **Rationale**: there is no standing credential to leak. A repeat attempt pairs again, which
   satisfies SC-005. The pairing entry that stays in the device's Wireless debugging list is
   harmless once the key is gone; the admin can forget it in Settings.
+- **Superseded by 006 research R3**: since 006 (quiet other apps) Bastion keeps one RSA key per
+  device, wrapped by an Android Keystore key in `noBackupFilesDir`, so app-control runs connect
+  without pairing again. Removing Bastion as device owner deletes it.
 
 ## R7. Commands and how failures are read
 

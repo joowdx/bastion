@@ -24,4 +24,7 @@ interface KioskPolicy {
      * Returns false if Android refused.
      */
     fun clearDeviceOwner(): Boolean
+
+    /** Packages of the active device admins; 006 never quiets them (research R8). Read-only. */
+    fun activeAdminPackages(): List<String>
 }
