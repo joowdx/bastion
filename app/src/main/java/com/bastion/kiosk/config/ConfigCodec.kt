@@ -2,7 +2,10 @@ package com.bastion.kiosk.config
 
 import com.bastion.kiosk.BuildConfig
 import com.bastion.kiosk.auth.PinHasher
+import com.bastion.kiosk.schedule.KioskHours
+import java.time.DayOfWeek
 import java.util.Base64
+import java.util.Locale
 
 /** What a configuration file carries (data-model.md ConfigBundle). */
 data class ConfigBundle(val config: KioskConfig, val pin: PinHasher.Hashed? = null)
@@ -34,6 +37,12 @@ object ConfigCodec {
     private const val K_STATUS_BAR = "status_bar"
     private const val K_BOOT = "boot_behavior"
     private const val K_APPEARANCE = "appearance" // 005: optional, missing means SYSTEM
+    private const val K_SHADE_EXIT = "shade_exit" // 009: optional, missing means off
+    private const val K_HOURS_ENABLED = "kiosk_hours.enabled" // 009: each optional, missing means default
+    private const val K_HOURS_START = "kiosk_hours.start"
+    private const val K_HOURS_END = "kiosk_hours.end"
+    private const val K_HOURS_DAYS = "kiosk_hours.days"
+    private val TIME = Regex("([01][0-9]|2[0-3]):([0-5][0-9])")
     private const val K_PIN_HASH = "pin_hash"
     private const val K_PIN_SALT = "pin_salt"
     private const val K_PIN_ITERATIONS = "pin_iterations"
@@ -75,6 +84,8 @@ object ConfigCodec {
             { k, v -> k.copy(blockEdgeAndTaskManager = v) },
         ),
         knox("block_power_off", { it.blockPowerOff }, { k, v -> k.copy(blockPowerOff = v) }),
+        Flag(K_SHADE_EXIT, { it.shadeExit }, { c, v -> c.copy(shadeExit = v) }),
+        Flag(K_HOURS_ENABLED, { it.kioskHours.enabled }, { c, v -> c.copy(kioskHours = c.kioskHours.copy(enabled = v)) }),
     )
 
     private fun hardening(name: String, get: (Hardening) -> Boolean, set: (Hardening, Boolean) -> Hardening) =
@@ -93,6 +104,9 @@ object ConfigCodec {
         appendLine("$K_BOOT=${c.bootBehavior.name}")
         appendLine("$K_APPEARANCE=${c.appearance.name}")
         flags.forEach { appendLine("${it.key}=${it.get(c)}") }
+        appendLine("$K_HOURS_START=${time(c.kioskHours.start)}")
+        appendLine("$K_HOURS_END=${time(c.kioskHours.end)}")
+        appendLine("$K_HOURS_DAYS=${c.kioskHours.days.sorted().joinToString(",") { day(it) }}")
         bundle.pin?.let {
             appendLine("$K_PIN_HASH=${it.hash}")
             appendLine("$K_PIN_SALT=${it.salt}")
@@ -146,6 +160,21 @@ object ConfigCodec {
             }
             config = flag.set(config, b)
         }
+        values[K_HOURS_START]?.let { v ->
+            config = config.copy(kioskHours = config.kioskHours.copy(start = minutes(v) ?: return bad(K_HOURS_START)))
+        }
+        values[K_HOURS_END]?.let { v ->
+            config = config.copy(kioskHours = config.kioskHours.copy(end = minutes(v) ?: return bad(K_HOURS_END)))
+        }
+        values[K_HOURS_DAYS]?.let { v ->
+            val days = v.split(',').map { n -> DayOfWeek.entries.firstOrNull { day(it) == n.trim() } ?: return bad(K_HOURS_DAYS) }
+            config = config.copy(kioskHours = config.kioskHours.copy(days = days.toSet()))
+        }
+        // FR-013: an invalid schedule is a bad value, on or off. Times are already in range here.
+        with(config.kioskHours) {
+            if (days.isEmpty()) return bad(K_HOURS_DAYS)
+            if (!isValid()) return bad(K_HOURS_END)
+        }
 
         val pin = when (val p = decodePin(values)) {
             is PinField.Absent -> null
@@ -178,6 +207,16 @@ object ConfigCodec {
         } catch (_: IllegalArgumentException) {
             -1
         }
+
+    /** Minutes after midnight as `HH:MM`. */
+    private fun time(minutes: Int) = String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)
+
+    /** Strict `HH:MM`, 00:00 to 23:59; null for anything else. */
+    private fun minutes(v: String): Int? =
+        TIME.matchEntire(v)?.let { m -> m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt() }
+
+    /** `mon`, `tue`, … as in the file (data-model.md KioskHours.days). */
+    private fun day(d: DayOfWeek) = d.name.take(3).lowercase()
 
     private fun bad(key: String) = DecodeResult.Error(DecodeError.BAD_VALUE, key)
 }

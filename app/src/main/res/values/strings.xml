@@ -40,4 +40,14 @@
     <string name="setup_fail_grant_body">Android didn\'t give Bastion permission to change system settings. Try again; if it keeps failing, turn Wireless debugging off and on and pair again.</string>
     <string name="setup_fail_unknown_title">Could not become device owner</string>
     <string name="setup_fail_unknown_body">Android refused the request. Its message: %1$s</string>
+    <!-- 009 shade exit and kiosk hours notifications (contracts/admin-ui.md "Notifications") -->
+    <string name="exit_channel_name">Kiosk exit</string>
+    <string name="exit_channel_description">The Exit kiosk notification in the shade while kiosk is on.</string>
+    <string name="exit_notif_title">Kiosk is on</string>
+    <string name="exit_notif_text">Tap to exit with the admin PIN</string>
+    <string name="exit_notif_action">Exit kiosk</string>
+    <string name="hours_channel_name">Kiosk hours</string>
+    <string name="hours_channel_description">A warning one minute before kiosk hours start.</string>
+    <string name="hours_warning_title">Kiosk starts in 1 minute</string>
+    <string name="hours_warning_text">Save your work. Kiosk mode starts at %1$s.</string>
 </resources>

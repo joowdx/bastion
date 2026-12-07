@@ -14,6 +14,8 @@ data class PolicyPlan(
     val permissionsGranted: List<String> = emptyList(),
     /** Apps whose permissions go back to the user's control (grants already given stay). */
     val permissionsReleased: List<String> = emptyList(),
+    /** Single runtime permissions granted one by one, e.g. Bastion's own notifications (009 R3). */
+    val grants: List<PermissionGrant> = emptyList(),
     val knox: KnoxPlan,
 )
 
@@ -23,3 +25,6 @@ data class KnoxPlan(
     val blockEdgeAndTaskManager: Boolean = false,
     val blockPowerOff: Boolean = false,
 )
+
+/** One runtime permission for one package (009 research R3). */
+data class PermissionGrant(val pkg: String, val permission: String)

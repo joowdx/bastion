@@ -1,10 +1,12 @@
 package com.bastion.kiosk.config
 
 import com.bastion.kiosk.auth.PinHasher
+import com.bastion.kiosk.schedule.KioskHours
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 
 class ImportPreviewTest {
     private val self = "com.bastion.kiosk"
@@ -69,5 +71,16 @@ class ImportPreviewTest {
             .lines().filterNot { it.startsWith("appearance=") }.joinToString("\n")
         val bundle = (ConfigCodec.decode(text) as DecodeResult.Ok).bundle
         assertEquals(Appearance.SYSTEM, ImportPreview.of(bundle, self) { it in installed }.config.appearance)
+    }
+
+    // --- 009: shade exit and kiosk hours ---
+
+    @Test fun `preview carries the file's shade exit and kiosk hours`() {
+        val hours = KioskHours(enabled = true, start = 22 * 60, end = 6 * 60, days = setOf(DayOfWeek.FRIDAY))
+        val c = single.copy(shadeExit = true, kioskHours = hours)
+        val bundle = (ConfigCodec.decode(ConfigCodec.encode(ConfigBundle(c, null))) as DecodeResult.Ok).bundle
+        val p = ImportPreview.of(bundle, self) { it in installed }
+        assertEquals(true, p.config.shadeExit)
+        assertEquals(hours, p.config.kioskHours)
     }
 }

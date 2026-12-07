@@ -71,6 +71,8 @@ private fun PreviewBody(p: ImportPreview, knox: Boolean) {
     line("Full screen: ${onOff(c.fullScreen)}, status bar: ${onOff(c.statusBar)}")
     line("Appearance: " + AdminCategories.appearanceLabel(c.appearance))
     line("After a reboot: " + AdminCategories.bootLabel(c.bootBehavior).lowercase())
+    line("Exit from the notification shade: ${onOff(c.shadeExit)}")
+    line("Kiosk hours: ${onOff(c.kioskHours.enabled)}")
     line("Hardening on: " + hardeningOn(p).ifEmpty { listOf("none") }.joinToString())
     if (knox) line("Knox options on: " + knoxOn(p).ifEmpty { listOf("none") }.joinToString())
     if (p.replacesPin) {

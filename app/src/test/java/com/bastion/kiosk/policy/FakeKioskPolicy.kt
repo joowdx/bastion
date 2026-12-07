@@ -27,6 +27,12 @@ class FakeKioskPolicy(var deviceOwner: Boolean = true) : KioskPolicy {
         calls += "permissions"
         if (granted) grantedApps += pkg else grantedApps -= pkg
     }
+    val grantedPermissions = mutableSetOf<Pair<String, String>>()
+    override fun grantPermission(pkg: String, permission: String): Boolean {
+        calls += "grant"
+        grantedPermissions += pkg to permission
+        return true
+    }
     override fun hasUserRestriction(key: String) = key in restrictions
     override fun clearDeviceOwner(): Boolean { calls += "clearOwner"; deviceOwner = false; return true }
     var admins = listOf("com.bastion.kiosk")

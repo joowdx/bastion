@@ -160,4 +160,34 @@ class KioskPlannerTest {
         assertTrue(plan.permissionsGranted.isEmpty())
         assertEquals(listOf("com.shop.pos"), plan.permissionsReleased)
     }
+
+    // --- 009 T012: Bastion's own notification permission (research R3) ---
+
+    private val selfNotifications = PermissionGrant(self, Permission.POST_NOTIFICATIONS)
+
+    @Test fun `the permission constant mirrors the platform value`() {
+        assertEquals(android.Manifest.permission.POST_NOTIFICATIONS, Permission.POST_NOTIFICATIONS)
+    }
+
+    @Test fun `the on plan grants bastion notifications when the shade exit is on`() {
+        val plan = KioskPlanner(self, sdkInt = 33).plan(single.copy(shadeExit = true), active = true)
+        assertEquals(listOf(selfNotifications), plan.grants)
+        assertEquals(listOf(selfNotifications), planner.plan(single.copy(shadeExit = true), active = true).grants)
+    }
+
+    @Test fun `no grant without the shade exit, below API 33, or with kiosk off`() {
+        assertTrue(KioskPlanner(self, sdkInt = 36).plan(single, active = true).grants.isEmpty())
+        assertTrue(KioskPlanner(self, sdkInt = 32).plan(single.copy(shadeExit = true), active = true).grants.isEmpty())
+        assertTrue(KioskPlanner(self, sdkInt = 28).plan(single.copy(shadeExit = true), active = true).grants.isEmpty())
+        assertTrue(KioskPlanner(self, sdkInt = 36).plan(single.copy(shadeExit = true), active = false).grants.isEmpty())
+    }
+
+    @Test fun `the self grant is separate from the kiosk apps' permission grants`() {
+        val plan = planner.plan(
+            single.copy(shadeExit = true, hardening = Hardening(grantAppPermissions = true)),
+            active = true,
+        )
+        assertEquals(listOf("com.shop.pos"), plan.permissionsGranted)
+        assertEquals(listOf(selfNotifications), plan.grants)
+    }
 }

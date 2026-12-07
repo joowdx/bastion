@@ -14,6 +14,7 @@ object PlanApplier {
         policy.setCameraDisabled(plan.cameraDisabled)
         plan.permissionsGranted.forEach { policy.setAppPermissionsGranted(it, true) }
         plan.permissionsReleased.forEach { policy.setAppPermissionsGranted(it, false) }
+        plan.grants.forEach { policy.grantPermission(it.pkg, it.permission) }
         policy.setStayOnWhilePluggedIn(plan.stayOnWhilePluggedIn)
         policy.setPersistentHome(plan.bastionIsHome)
     }

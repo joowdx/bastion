@@ -12,6 +12,12 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.bastion.kiosk.auth.PinGate
 import com.bastion.kiosk.auth.PinHasher
 import com.bastion.kiosk.knox.KnoxStatus
+import com.bastion.kiosk.policy.StartProblem
+import com.bastion.kiosk.schedule.KioskHours
+import com.bastion.kiosk.schedule.ScheduleHold
+import com.bastion.kiosk.schedule.ScheduleState
+import com.bastion.kiosk.schedule.SkippedStart
+import java.time.DayOfWeek
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -27,6 +33,8 @@ class KioskConfigStore(private val context: Context) {
     val knoxLicense: Flow<KnoxLicense> = ds.data.map { it.toKnox() }
     val hasPin: Flow<Boolean> = ds.data.map { it[K.PIN_HASH] != null }
     val updateState: Flow<UpdateState> = ds.data.map { it.toUpdateState() }
+    /** 009 kiosk hours hold and skipped start; never part of [exportBundle] (FR-022). */
+    val scheduleState: Flow<ScheduleState> = ds.data.map { it.toScheduleState() }
 
     suspend fun config(): KioskConfig = config.first()
     suspend fun state(): KioskState = state.first()
@@ -137,6 +145,47 @@ class KioskConfigStore(private val context: Context) {
         lastError = this[K.U_ERROR],
     )
 
+    // --- Kiosk hours (009 data-model.md ScheduleState; never exported) ---
+
+    suspend fun scheduleState(): ScheduleState = scheduleState.first()
+
+    suspend fun setScheduleHold(hold: ScheduleHold?) {
+        ds.edit {
+            if (hold == null) {
+                it.remove(K.S_HOLD_ACTIVE); it.remove(K.S_HOLD_UNTIL)
+            } else {
+                it[K.S_HOLD_ACTIVE] = hold.active
+                it[K.S_HOLD_UNTIL] = hold.until
+            }
+        }
+    }
+
+    suspend fun setSkippedStart(skipped: SkippedStart?) {
+        ds.edit {
+            if (skipped == null) {
+                it.remove(K.S_SKIPPED_AT); it.remove(K.S_SKIPPED_PROBLEMS)
+            } else {
+                it[K.S_SKIPPED_AT] = skipped.at
+                it[K.S_SKIPPED_PROBLEMS] = skipped.problems.joinToString(",") { p -> p.name }
+            }
+        }
+    }
+
+    private fun Preferences.toScheduleState(): ScheduleState {
+        val holdActive = this[K.S_HOLD_ACTIVE]
+        val holdUntil = this[K.S_HOLD_UNTIL]
+        val skippedAt = this[K.S_SKIPPED_AT]
+        return ScheduleState(
+            hold = if (holdActive != null && holdUntil != null) ScheduleHold(holdActive, holdUntil) else null,
+            skipped = skippedAt?.let { at ->
+                // Names no longer in StartProblem (a renamed problem) are dropped.
+                val problems = this[K.S_SKIPPED_PROBLEMS].orEmpty().split(',')
+                    .mapNotNull { n -> StartProblem.entries.firstOrNull { it.name == n } }
+                SkippedStart(at, problems)
+            },
+        )
+    }
+
     // --- Knox license (data-model.md KnoxLicense) ---
 
     suspend fun setKnoxLicense(key: String?, status: KnoxStatus, error: String? = null) {
@@ -173,7 +222,23 @@ class KioskConfigStore(private val context: Context) {
             blockPowerOff = this[K.X_POWER] ?: false,
         ),
         appearance = enumOr(this[K.APPEARANCE], Appearance.SYSTEM),
+        shadeExit = this[K.SHADE_EXIT] ?: false,
+        kioskHours = toKioskHours(),
     )
+
+    /** Falls back to the defaults if the stored schedule is somehow invalid (data-model.md). */
+    private fun Preferences.toKioskHours(): KioskHours {
+        val d = KioskHours()
+        val days = this[K.HOURS_DAYS]?.split(',')
+            ?.mapNotNull { n -> DayOfWeek.entries.firstOrNull { it.name == n } }?.toSet()
+        val hours = KioskHours(
+            enabled = this[K.HOURS_ON] ?: d.enabled,
+            start = this[K.HOURS_START] ?: d.start,
+            end = this[K.HOURS_END] ?: d.end,
+            days = days ?: d.days,
+        )
+        return if (hours.isValid()) hours else d.copy(enabled = false)
+    }
 
     private fun androidx.datastore.preferences.core.MutablePreferences.putConfig(c: KioskConfig) {
         this[K.MODE] = c.mode.name
@@ -182,6 +247,11 @@ class KioskConfigStore(private val context: Context) {
         this[K.STATUS_BAR] = c.statusBar
         this[K.BOOT] = c.bootBehavior.name
         this[K.APPEARANCE] = c.appearance.name
+        this[K.SHADE_EXIT] = c.shadeExit
+        this[K.HOURS_ON] = c.kioskHours.enabled
+        this[K.HOURS_START] = c.kioskHours.start
+        this[K.HOURS_END] = c.kioskHours.end
+        this[K.HOURS_DAYS] = c.kioskHours.days.sorted().joinToString(",") { it.name }
         with(c.hardening) {
             this@putConfig[K.H_SAFE_BOOT] = blockSafeBoot
             this@putConfig[K.H_FACTORY_RESET] = blockFactoryReset
@@ -227,6 +297,11 @@ class KioskConfigStore(private val context: Context) {
         val STATUS_BAR = booleanPreferencesKey("status_bar")
         val BOOT = stringPreferencesKey("boot_behavior")
         val APPEARANCE = stringPreferencesKey("appearance")
+        val SHADE_EXIT = booleanPreferencesKey("shade_exit")
+        val HOURS_ON = booleanPreferencesKey("kiosk_hours_enabled")
+        val HOURS_START = intPreferencesKey("kiosk_hours_start")
+        val HOURS_END = intPreferencesKey("kiosk_hours_end")
+        val HOURS_DAYS = stringPreferencesKey("kiosk_hours_days")
         val H_SAFE_BOOT = booleanPreferencesKey("h_safe_boot")
         val H_FACTORY_RESET = booleanPreferencesKey("h_factory_reset")
         val H_SCREEN_ON = booleanPreferencesKey("h_keep_screen_on")
@@ -258,6 +333,10 @@ class KioskConfigStore(private val context: Context) {
         val U_NOTES = stringPreferencesKey("update_latest_notes")
         val U_PENDING = stringPreferencesKey("update_pending_to")
         val U_ERROR = stringPreferencesKey("update_last_error")
+        val S_HOLD_ACTIVE = booleanPreferencesKey("schedule_hold_active")
+        val S_HOLD_UNTIL = longPreferencesKey("schedule_hold_until")
+        val S_SKIPPED_AT = longPreferencesKey("schedule_skipped_at")
+        val S_SKIPPED_PROBLEMS = stringPreferencesKey("schedule_skipped_problems")
     }
 }
 

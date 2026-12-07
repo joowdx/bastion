@@ -7,7 +7,11 @@ import com.bastion.kiosk.config.KioskConfig
  * Turns a config and an on/off state into a [PolicyPlan] (research R2, R3, R4, R7).
  * Pure: no Android calls, so every rule here is unit-tested.
  */
-class KioskPlanner(private val selfPackage: String) {
+class KioskPlanner(
+    private val selfPackage: String,
+    /** The device's API level; POST_NOTIFICATIONS is a runtime permission from 33 (009 R3). */
+    private val sdkInt: Int = Int.MAX_VALUE,
+) {
 
     /**
      * [extraPackages] are let into lock task only while kiosk runs, e.g. the system file picker
@@ -53,6 +57,7 @@ class KioskPlanner(private val selfPackage: String) {
             bastionIsHome = true,
             permissionsGranted = apps.takeIf { config.hardening.grantAppPermissions }.orEmpty(),
             permissionsReleased = apps.takeUnless { config.hardening.grantAppPermissions }.orEmpty(),
+            grants = selfGrants(config),
             knox = if (knoxReady) {
                 KnoxPlan(
                     hideSystemBars = config.fullScreen && config.knox.hideSystemBars,
@@ -73,6 +78,14 @@ class KioskPlanner(private val selfPackage: String) {
         if (config.effectiveStatusBar) flags = flags or LockTaskFeature.SYSTEM_INFO
         return flags
     }
+
+    /** 009 research R3: the shade exit needs Bastion's own notifications, granted at every on plan. */
+    private fun selfGrants(config: KioskConfig): List<PermissionGrant> =
+        if (config.shadeExit && sdkInt >= POST_NOTIFICATIONS_SDK) {
+            listOf(PermissionGrant(selfPackage, Permission.POST_NOTIFICATIONS))
+        } else {
+            emptyList()
+        }
 
     private fun managedRestrictions(config: KioskConfig): Set<String> = buildSet {
         val h = config.hardening
@@ -95,6 +108,8 @@ class KioskPlanner(private val selfPackage: String) {
         if (config.hardening.blockSafeBoot) setOf(Restriction.SAFE_BOOT) else emptySet()
 
     companion object {
+        private const val POST_NOTIFICATIONS_SDK = 33
+
         val ALL_MANAGED: Set<String> = setOf(
             Restriction.SAFE_BOOT,
             Restriction.FACTORY_RESET,
@@ -118,6 +133,11 @@ object LockTaskFeature {
     const val OVERVIEW = 8
     const val GLOBAL_ACTIONS = 16
     const val KEYGUARD = 32
+}
+
+/** Mirrors android.Manifest.permission values the planner grants. */
+object Permission {
+    const val POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
 }
 
 /** Mirrors android.os.UserManager.DISALLOW_* string values. */

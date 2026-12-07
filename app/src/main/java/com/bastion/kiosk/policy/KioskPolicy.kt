@@ -16,6 +16,12 @@ interface KioskPolicy {
      */
     fun setAppPermissionsGranted(pkg: String, granted: Boolean)
 
+    /**
+     * Grants one runtime [permission] to [pkg] (009 research R3: Bastion's own notifications).
+     * Narrower than [setAppPermissionsGranted]. Returns false if Android refused.
+     */
+    fun grantPermission(pkg: String, permission: String): Boolean
+
     /** True if [key] is currently set on this user (004 research R8: installs need it clear). */
     fun hasUserRestriction(key: String): Boolean
 

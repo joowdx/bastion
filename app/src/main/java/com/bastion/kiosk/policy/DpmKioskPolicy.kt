@@ -79,6 +79,14 @@ class DpmKioskPolicy(private val context: Context) : KioskPolicy {
         }
     }
 
+    override fun grantPermission(pkg: String, permission: String): Boolean =
+        runCatching {
+            dpm.setPermissionGrantState(admin, pkg, permission, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+        }
+            .onFailure { Log.w(TAG, "grant $pkg $permission", it) }
+            .getOrDefault(false)
+            .also { if (!it) Log.w(TAG, "permission $pkg $permission not granted") }
+
     /** Runtime (dangerous) permissions [pkg] declares; empty if it isn't installed. */
     private fun runtimePermissions(pkg: String): List<String> {
         val pm = context.packageManager

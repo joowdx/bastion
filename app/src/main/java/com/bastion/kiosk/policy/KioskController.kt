@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -30,6 +31,12 @@ import kotlinx.coroutines.withContext
 
 enum class StartProblem { NOT_DEVICE_OWNER, NO_PIN, NO_APPS, COMBO_SERVICE_OFF }
 
+/**
+ * Who asked for a start or stop (009 research R8). Only MANUAL will write or clear a kiosk hours
+ * hold; adb recovery, `onDisabled` and the session admin count as MANUAL.
+ */
+enum class SwitchSource { MANUAL, SCHEDULE, BOOT }
+
 /** 006 T036: whether Bastion gave up device owner, and the apps whose restriction is still owed. */
 data class OwnerRemoval(val removed: Boolean, val stillOwed: List<String> = emptyList())
 
@@ -45,7 +52,7 @@ class KioskController(
     private val appControl: () -> AppControl? = { null },
 ) {
     private val self = context.packageName
-    private val planner = KioskPlanner(self)
+    private val planner = KioskPlanner(self, Build.VERSION.SDK_INT)
     private val mutex = Mutex()
     private val gate = SwitchGate()
 
@@ -77,7 +84,8 @@ class KioskController(
      * Returns the problems that stopped it, an empty list when kiosk is now running, or null when
      * another start or stop is already running and this call did nothing (contracts/kiosk-switch.md).
      */
-    suspend fun start(): List<StartProblem>? {
+    @Suppress("UNUSED_PARAMETER") // 009: the hold logic reads it later (research R8).
+    suspend fun start(source: SwitchSource = SwitchSource.MANUAL): List<StartProblem>? {
         if (!gate.tryBegin(KioskSwitch.STARTING)) {
             Log.i(TAG, "busy")
             return null
@@ -110,7 +118,11 @@ class KioskController(
      * screen, so Android keeps that screen; only the session admin passes one. Without it the
      * off plan's empty allowlist ends lock task, as before 007. Does nothing if a switch is running.
      */
-    suspend fun stop(leaveLockTask: (suspend () -> Unit)? = null) {
+    @Suppress("UNUSED_PARAMETER") // 009: the hold logic reads it later (research R8).
+    suspend fun stop(
+        source: SwitchSource = SwitchSource.MANUAL,
+        leaveLockTask: (suspend () -> Unit)? = null,
+    ) {
         if (!gate.tryBegin(KioskSwitch.STOPPING)) {
             Log.i(TAG, "busy")
             return
@@ -215,10 +227,10 @@ class KioskController(
             )
         }
         when (action) {
-            BootAction.START_KIOSK -> start()
-            BootAction.STAY_OFF -> stop()
+            BootAction.START_KIOSK -> start(SwitchSource.BOOT)
+            BootAction.STAY_OFF -> stop(SwitchSource.BOOT)
             BootAction.OPEN_ADMIN -> {
-                stop()
+                stop(SwitchSource.BOOT)
                 AdminActivity.open(context, unlocked = false)
             }
         }

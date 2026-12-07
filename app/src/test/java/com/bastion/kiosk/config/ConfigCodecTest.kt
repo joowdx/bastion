@@ -1,11 +1,13 @@
 package com.bastion.kiosk.config
 
 import com.bastion.kiosk.auth.PinHasher
+import com.bastion.kiosk.schedule.KioskHours
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.util.Base64
 
 class ConfigCodecTest {
@@ -34,6 +36,13 @@ class ConfigCodecTest {
             blockEdgeAndTaskManager = false,
             blockPowerOff = true,
         ),
+        shadeExit = true,
+        kioskHours = KioskHours(
+            enabled = true,
+            start = 22 * 60 + 30,
+            end = 6 * 60 + 5,
+            days = setOf(DayOfWeek.SUNDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
+        ),
     )
     private val pin = PinHasher.Hashed(b64(32), b64(16))
 
@@ -56,6 +65,8 @@ class ConfigCodecTest {
             "hardening.quiet_other_apps=true", "hardening.no_animations=true",
             "knox.hide_system_bars=false", "knox.block_multi_window=false",
             "knox.block_edge_and_task_manager=false", "knox.block_power_off=true",
+            "shade_exit=true", "kiosk_hours.enabled=true", "kiosk_hours.start=22:30",
+            "kiosk_hours.end=06:05", "kiosk_hours.days=fri,sat,sun",
         ).forEach { assertTrue("missing $it", text.lines().contains(it)) }
     }
 
@@ -215,5 +226,82 @@ class ConfigCodecTest {
         val e = err("format=1\nappearance=DARK\nappearance=LIGHT")
         assertEquals(DecodeError.BAD_VALUE, e.reason)
         assertEquals("appearance", e.key)
+    }
+
+    // --- 009: shade exit and kiosk hours (data-model.md KioskConfig) ---
+
+    @Test fun `shade exit and kiosk hours round trip`() {
+        assertEquals(custom, ok(ConfigCodec.encode(ConfigBundle(custom))).config)
+        listOf(
+            KioskHours(),
+            KioskHours(enabled = true),
+            KioskHours(start = 0, end = 1439, days = DayOfWeek.entries.toSet()),
+            KioskHours(enabled = true, start = 1439, end = 0, days = setOf(DayOfWeek.MONDAY)),
+        ).forEach { h ->
+            listOf(true, false).forEach { shade ->
+                val c = KioskConfig(shadeExit = shade, kioskHours = h)
+                assertEquals("$h $shade", c, ok(ConfigCodec.encode(ConfigBundle(c))).config)
+            }
+        }
+    }
+
+    @Test fun `days are written monday first whatever the set order`() {
+        val c = KioskConfig(kioskHours = KioskHours(days = setOf(DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY)))
+        assertTrue(ConfigCodec.encode(ConfigBundle(c)).lines().contains("kiosk_hours.days=mon,wed,sun"))
+        assertTrue(ConfigCodec.encode(ConfigBundle(KioskConfig())).lines().contains("kiosk_hours.days=mon,tue,wed,thu,fri"))
+    }
+
+    @Test fun `a file without the 009 keys decodes to the defaults with everything else equal`() {
+        val old = ConfigCodec.encode(ConfigBundle(custom, pin)).lines()
+            .filterNot { it.startsWith("shade_exit=") || it.startsWith("kiosk_hours.") }.joinToString("\n")
+        val b = ok(old)
+        assertFalse(b.config.shadeExit)
+        assertEquals(KioskHours(), b.config.kioskHours)
+        assertEquals(custom.copy(shadeExit = false, kioskHours = KioskHours()), b.config)
+        assertEquals(pin, b.pin)
+    }
+
+    @Test fun `some kiosk hours keys alone fill the rest from the defaults`() {
+        assertEquals(KioskHours(enabled = true), ok("format=1\nkiosk_hours.enabled=true").config.kioskHours)
+        assertEquals(KioskHours(start = 7 * 60), ok("format=1\nkiosk_hours.start=07:00").config.kioskHours)
+        assertEquals(KioskHours(days = setOf(DayOfWeek.SATURDAY)), ok("format=1\nkiosk_hours.days=sat").config.kioskHours)
+    }
+
+    @Test fun `bad times are decode errors that name the key`() {
+        listOf("25:00", "24:00", "12:60", "7:00", "0700", "", "noon", "-1:00").forEach { v ->
+            assertEquals(v, DecodeResult.Error(DecodeError.BAD_VALUE, "kiosk_hours.start"), err("format=1\nkiosk_hours.start=$v"))
+            assertEquals(v, DecodeResult.Error(DecodeError.BAD_VALUE, "kiosk_hours.end"), err("format=1\nkiosk_hours.end=$v"))
+        }
+    }
+
+    @Test fun `unknown or empty day lists are decode errors`() {
+        listOf("", "mon,funday", "Mon", "monday", "mon,,tue", ",").forEach { v ->
+            assertEquals(v, DecodeResult.Error(DecodeError.BAD_VALUE, "kiosk_hours.days"), err("format=1\nkiosk_hours.days=$v"))
+        }
+    }
+
+    @Test fun `start equal to end is a decode error, on or off`() {
+        assertEquals(
+            DecodeResult.Error(DecodeError.BAD_VALUE, "kiosk_hours.end"),
+            err("format=1\nkiosk_hours.start=09:00\nkiosk_hours.end=09:00"),
+        )
+        assertEquals(
+            DecodeResult.Error(DecodeError.BAD_VALUE, "kiosk_hours.end"),
+            err("format=1\nkiosk_hours.enabled=true\nkiosk_hours.start=18:00"),
+        )
+    }
+
+    @Test fun `bad 009 booleans name the key`() {
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "shade_exit"), err("format=1\nshade_exit=yes"))
+        assertEquals(DecodeResult.Error(DecodeError.BAD_VALUE, "kiosk_hours.enabled"), err("format=1\nkiosk_hours.enabled=1"))
+    }
+
+    @Test fun `schedule state is never written`() {
+        val keys = lines(ConfigBundle(custom, pin)).filterNot { it.startsWith("#") }.map { it.substringBefore('=') }
+        assertTrue(keys.none { it.startsWith("schedule") || "hold" in it || "skipped" in it || "until" in it })
+        assertEquals(
+            setOf("kiosk_hours.enabled", "kiosk_hours.start", "kiosk_hours.end", "kiosk_hours.days"),
+            keys.filter { it.startsWith("kiosk_hours.") }.toSet(),
+        )
     }
 }

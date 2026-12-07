@@ -135,7 +135,7 @@ open class AdminActivity : ComponentActivity() {
             // stays open on the admin home page (007 FR-003).
             val leave = leaveAction()
             app.scope.launch {
-                app.controller.stop(leave)
+                app.controller.stop(leaveLockTask = leave)
                 AdminSession.lock()
             }
         }

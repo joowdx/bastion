@@ -1,5 +1,7 @@
 package com.bastion.kiosk.config
 
+import com.bastion.kiosk.schedule.KioskHours
+
 /** See data-model.md. */
 enum class KioskMode { SINGLE_APP, MULTI_APP }
 
@@ -49,6 +51,10 @@ data class KioskConfig(
     val hardening: Hardening = Hardening(),
     val knox: KnoxOptions = KnoxOptions(),
     val appearance: Appearance = Appearance.SYSTEM,
+    /** 009 FR-001: an "Exit kiosk" notification in the shade during kiosk. */
+    val shadeExit: Boolean = false,
+    /** 009 FR-011: start and stop kiosk by itself at set times. */
+    val kioskHours: KioskHours = KioskHours(),
 ) {
     /** Allowed packages with Bastion itself removed and duplicates dropped, order kept. */
     fun cleanPackages(self: String): List<String> =

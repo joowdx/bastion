@@ -62,4 +62,18 @@ class PlanApplierTest {
         PlanApplier.apply(fake, planner.plan(allOn.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), active = false))
         assertTrue(fake.home)
     }
+
+    // --- 009 T012 ---
+
+    @Test fun selfNotificationGrantGoesThroughThePolicy() {
+        val fake = FakeKioskPolicy()
+        PlanApplier.apply(fake, KioskPlanner(self, sdkInt = 33).plan(allOn.copy(shadeExit = true), active = true))
+        assertEquals(setOf(self to Permission.POST_NOTIFICATIONS), fake.grantedPermissions)
+        assertTrue("grant" in fake.calls)
+        assertTrue(fake.calls.indexOf("grant") < fake.calls.indexOf("home"))
+
+        val off = FakeKioskPolicy()
+        PlanApplier.apply(off, KioskPlanner(self, sdkInt = 33).plan(allOn, active = true))
+        assertTrue(off.grantedPermissions.isEmpty())
+    }
 }

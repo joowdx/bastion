@@ -11,6 +11,8 @@ import com.bastion.kiosk.appcontrol.AppControl
 import com.bastion.kiosk.config.Appearance
 import com.bastion.kiosk.ui.theme.AppearanceSync
 import com.bastion.kiosk.config.KioskConfigStore
+import com.bastion.kiosk.exit.AndroidExitNotifier
+import com.bastion.kiosk.exit.ExitNotifier
 import com.bastion.kiosk.knox.KnoxPolicy
 import com.bastion.kiosk.knox.KnoxPolicyFactory
 import com.bastion.kiosk.policy.DpmKioskPolicy
@@ -35,6 +37,9 @@ class BastionApp : Application() {
     val controller: KioskController by lazy {
         KioskController(this, store, DpmKioskPolicy(this), knox, Dispatchers.IO, appControl = { appControl })
     }
+
+    /** 009: the shade exit notification and the kiosk hours warning. */
+    val exitNotifier: ExitNotifier by lazy { AndroidExitNotifier(this) }
 
     /** 006: quiet other apps and animations during kiosk (research R7). */
     val appControl: AppControl by lazy { AppControl(this, store, controller, scope) }

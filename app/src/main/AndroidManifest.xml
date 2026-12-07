@@ -35,6 +35,12 @@
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- 009 kiosk hours: exact alarms for the start, stop and warning (research R5).
+         USE_EXACT_ALARM is granted at install; SCHEDULE_EXACT_ALARM covers API 31-32. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
 
     <queries>
         <intent>
@@ -168,6 +174,27 @@
             android:name=".appcontrol.AppControlJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- 009 kiosk hours: re-check the schedule when the clock or time zone changes
+             (research R7). System broadcasts reach it without exporting it. -->
+        <receiver
+            android:name=".schedule.ScheduleReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 009: Bastion's notifications or exit channel blocked or unblocked (research R9). -->
+        <receiver
+            android:name=".exit.NotificationStateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.APP_BLOCK_STATE_CHANGED" />
+                <action android:name="android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- adb-only recovery (R8): DUMP is held by the shell, not by apps. -->
         <receiver
