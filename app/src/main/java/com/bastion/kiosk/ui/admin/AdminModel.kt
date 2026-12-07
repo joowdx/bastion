@@ -59,6 +59,8 @@ data class AdminUi(
     val appControl: AppControlUi = AppControlUi(),
     /** 009: Bastion's notifications allowed and its exit channel on (ExitNotifier.usable). */
     val notificationsUsable: Boolean = true,
+    /** 009 kiosk hours: the stored hold and skipped start, and whether alarms are exact. */
+    val hours: HoursUi = HoursUi(),
 ) {
     /** Kiosk off and Bastion able to manage the device (004 FR-009a). */
     val manage: Boolean get() = !state.active && deviceOwner

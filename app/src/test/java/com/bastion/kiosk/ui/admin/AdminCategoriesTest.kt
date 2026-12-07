@@ -6,6 +6,7 @@ import com.bastion.kiosk.config.Hardening
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.knox.KnoxStatus
+import com.bastion.kiosk.schedule.KioskHours
 import com.bastion.kiosk.ui.admin.AdminCategory.ABOUT
 import com.bastion.kiosk.ui.admin.AdminCategory.DISPLAY
 import com.bastion.kiosk.ui.admin.AdminCategory.HARDENING
@@ -79,6 +80,22 @@ class AdminCategoriesTest {
         assertEquals("Always start kiosk", summary(STARTUP, input(KioskConfig(bootBehavior = BootBehavior.ALWAYS_KIOSK))))
         assertEquals("Restore previous state", summary(STARTUP, input(KioskConfig(bootBehavior = BootBehavior.RESTORE_PREVIOUS))))
         assertEquals("Start normally", summary(STARTUP, input(KioskConfig(bootBehavior = BootBehavior.OFF))))
+    }
+
+    @Test fun `startup summary names kiosk hours while they are on`() {
+        val hours = KioskHours(enabled = true)
+        assertEquals(
+            "Kiosk hours · Mon–Fri, 08:00–18:00",
+            summary(STARTUP, input(KioskConfig(bootBehavior = BootBehavior.OFF, kioskHours = hours))),
+        )
+        val night = KioskHours(true, 22 * 60, 6 * 60, setOf(java.time.DayOfWeek.FRIDAY))
+        assertEquals("Kiosk hours · Fri, 22:00–06:00 (next day)", summary(STARTUP, input(KioskConfig(kioskHours = night))))
+        assertEquals(
+            "Kiosk hours · Mon–Fri, 8:00 AM–6:00 PM",
+            summary(STARTUP, input(KioskConfig(kioskHours = hours)).copy(is24Hour = false)),
+        )
+        // Off: the boot behaviour again.
+        assertEquals("Restore previous state", summary(STARTUP, input(KioskConfig(kioskHours = hours.copy(enabled = false)))))
     }
 
     @Test fun `hardening summary counts switches that are on`() {

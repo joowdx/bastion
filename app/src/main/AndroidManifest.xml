@@ -175,8 +175,9 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- 009 kiosk hours: re-check the schedule when the clock or time zone changes
-             (research R7). System broadcasts reach it without exporting it. -->
+        <!-- 009 kiosk hours: the schedule's alarms (explicit intents), and a re-check when the
+             clock or time zone changes (research R5, R7). System broadcasts reach it without
+             exporting it. -->
         <receiver
             android:name=".schedule.ScheduleReceiver"
             android:exported="false">

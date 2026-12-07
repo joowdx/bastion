@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,7 +41,10 @@ import com.bastion.kiosk.ui.components.WarningRow
 import com.bastion.kiosk.ui.setup.NotDeviceOwnerCard
 import com.bastion.kiosk.ui.setup.SetupChecklist
 import com.bastion.kiosk.update.AppVersion
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
+import kotlinx.coroutines.delay
 
 /** Labels for [packages], ready on the first frame so a package name never shows first. */
 @Composable
@@ -55,7 +60,8 @@ fun rememberSummaryInput(ui: AdminUi): SummaryInput {
     val label = rememberAppLabels(ui.config.allowedPackages)
     val installed = AppVersion.installed()
     val offered = ui.update.latestVersion?.let(AppVersion::parse)?.takeIf { AppVersion.isNewer(it, installed) }
-    return SummaryInput(ui.config, installed?.toString(), offered?.toString(), ui.knox.status, label)
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+    return SummaryInput(ui.config, installed?.toString(), offered?.toString(), ui.knox.status, is24Hour, label)
 }
 
 /**
@@ -126,6 +132,7 @@ fun AdminHome(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp),
                         )
+                        KioskHoursLines(ui, input.is24Hour)
                         when (appControl) {
                             is HomeAppControl.Running -> AppControlProgress(appText, appControl.progress)
                             is HomeAppControl.Waiting -> Text(
@@ -171,6 +178,40 @@ fun AdminHome(
                 )
             }
         }
+    }
+}
+
+/**
+ * 009 FR-019, FR-020: the next scheduled change or the hold, and a skipped scheduled start, while
+ * kiosk hours are on. The clock is re-read every 30 s so "today" and "tomorrow" stay right.
+ */
+@Composable
+private fun KioskHoursLines(ui: AdminUi, is24Hour: Boolean) {
+    if (!ui.config.kioskHours.enabled) return
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    val status = HoursText.status(
+        ui.config.kioskHours, ui.hours.state, Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()), is24Hour,
+    )
+    status.next?.let {
+        Text(
+            it,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+    status.skipped?.let {
+        Text(
+            it,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -248,6 +289,18 @@ private fun AdminHomeStillOwedLight() = PreviewTheme(false) { AdminHome(PreviewA
 
 @DarkPreviews @Composable
 private fun AdminHomeRunFailedDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.runFailed, PreviewAdmin.actions, null) {} }
+
+@DarkPreviews @Composable
+private fun AdminHomeHoursDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.hoursOn, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeHoursHeldLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.hoursHeld, PreviewAdmin.actions, null) {} }
+
+@DarkPreviews @Composable
+private fun AdminHomeHoursSkippedDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.hoursSkipped, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeHoursSkippedLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.hoursSkipped, PreviewAdmin.actions, null) {} }
 
 @LightPreview @Composable
 private fun AdminHomeWaitingLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.waiting, PreviewAdmin.actions, null) {} }
