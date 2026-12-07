@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.bastion.kiosk.appcontrol.AppControlText
 import com.bastion.kiosk.appcontrol.RunProgress
 import com.bastion.kiosk.config.KioskMode
+import com.bastion.kiosk.exit.OnDeviceExit
 import com.bastion.kiosk.policy.KioskSwitch
 import com.bastion.kiosk.policy.StartProblem
 import com.bastion.kiosk.ui.apps.AppLabels
@@ -154,13 +155,14 @@ fun AdminHome(
                 }
             }
             val comboNeeded = ui.config.mode == KioskMode.SINGLE_APP
-            if (!ui.hasPin || (comboNeeded && !ui.comboOn)) {
+            if (!ui.hasPin || (comboNeeded && ui.onDeviceExits.isEmpty())) {
                 SetupChecklist(
                     hasPin = ui.hasPin,
                     comboNeeded = comboNeeded,
                     comboOn = ui.comboOn,
                     onOpenExit = { onOpen(AdminCategory.KIOSK) },
                     onOpenAccessibility = actions::openAccessibility,
+                    shadeOn = OnDeviceExit.SHADE in ui.onDeviceExits,
                 )
             }
         }

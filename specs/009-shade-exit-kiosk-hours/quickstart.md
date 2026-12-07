@@ -78,15 +78,19 @@ file without these keys imports with both off.
 
 To be filled in during implementation, then checked on previews and the device.
 
-| Screen | Principles to check |
-|--------|---------------------|
-| Kiosk › Exit (shade exit row) | Row anatomy: a one-line title, the current value as the summary, the explanation in the footer; a disabled or unusable state gives its reason |
-| Display › Kiosk display | Dependent settings are disabled with a reason; the summaries match the actual behaviour |
-| Startup › Kiosk hours | Row anatomy; dialogs are bottom or centre as in 005 FR-016/017; 48 dp targets for the day chips with spoken labels; the time follows the device's 12 or 24-hour setting |
-| Admin home status card | Focus on the task; one emphasis; the next-change or skipped-start line uses the status card's warning row pattern |
-| Notifications | Short title and text; silent for the exit notification; no emoji |
+| Screen | Principles to check | Result (code and previews, 2026-12-07) |
+|--------|---------------------|----------------------------------------|
+| Kiosk › Exit (shade exit row) | Row anatomy: a one-line title, the current value as the summary, the explanation in the footer; a disabled or unusable state gives its reason | Pass: summary Off/On or the cause; footer carries the explanation; "Allow" row when notifications are blocked. Dark and light previews. |
+| Display › Kiosk display | Dependent settings are disabled with a reason; the summaries match the actual behaviour | Pass: status bar summary reads "Clock and battery only" while the shade exit is on. Full-screen note waits for G3 (T019). |
+| Startup › Kiosk hours | Row anatomy; dialogs are bottom or centre as in 005 FR-016/017; 48 dp targets for the day chips with spoken labels; the time follows the device's 12 or 24-hour setting | Pass: time picker in the shared `CenterDialog`; M3 chips keep the 48 dp touch target, each with the full day name as its spoken label; `DateFormat.is24HourFormat` drives the picker and summaries. |
+| Admin home status card | Focus on the task; one emphasis; the next-change or skipped-start line uses the status card's warning row pattern | Pass: one line for next change, hold or skipped start, inside the existing status card. |
+| Notifications | Short title and text; silent for the exit notification; no emoji | Pass: `kiosk_exit` is LOW (silent), ongoing; `kiosk_hours` HIGH for the 1-minute warning; plain text. |
+
+On-device look is checked with §1–§3 on the release.
 
 ## Build gate
+
+Final (009 merged, 2026-12-07): exit 0, 426 tests, 0 failures.
 
 `./gradlew assembleDebug testDebugUnitTest lint` exits 0 (constitution V).
 

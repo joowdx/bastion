@@ -307,13 +307,13 @@ next scheduled change. The schedule survives reboots and clock changes.
 
 ## Phase 6: Polish and cross-cutting
 
-- [ ] T038 [P] Update `README.md` "Exits" and "Startup":
+- [X] T038 [P] Update `README.md` "Exits" and "Startup":
   - describe the shade exit and its privacy trade-off;
   - describe kiosk hours;
   - say that single-app mode needs the key combo or the shade exit.
-- [ ] T039 Fill in quickstart.md §6, the design check: for each screen, record the result against
+- [X] T039 Fill in quickstart.md §6, the design check: for each screen, record the result against
   the listed principles from the previews and the build (constitution Development Workflow).
-- [ ] T040 Run `./gradlew assembleDebug testDebugUnitTest lint`, check the exit code is 0, and record
+- [X] T040 Run `./gradlew assembleDebug testDebugUnitTest lint`, check the exit code is 0, and record
   the test count under "Build gate" in quickstart.md, next to the T001 baseline.
 - [ ] T041 Cut the release. The owner runs quickstart §1–§5 and the SC-003 7-day run on the tablet.
 

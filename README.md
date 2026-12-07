@@ -78,8 +78,9 @@ and no accounts on the device (remove them first; add them back afterwards).
    wrapped by the Android Keystore, so "Quiet other apps" works without pairing again; removing
    Bastion as device owner deletes it. Bastion only ever connects to 127.0.0.1.
 
-Then open Bastion, set an admin PIN, turn on "Bastion exit key combo" in Accessibility settings
-(required for single-app mode), choose the app(s) and tap "Start kiosk".
+Then open Bastion, set an admin PIN, choose the app(s) and tap "Start kiosk". Single-app mode
+also needs an exit on the device: turn on "Bastion exit key combo" in Accessibility settings, or
+Admin screen → Kiosk → "Exit from the notification shade".
 
 ## Quiet other apps and turn off animations (Android 11+)
 
@@ -109,7 +110,20 @@ changes nothing until you confirm. Keep the file private: it carries the PIN has
 
 - Hold Volume Up and Volume Down together for 3 seconds, or tap the top-left corner of a Bastion
   screen 5 times, then enter the PIN. The admin screen opens; "Stop kiosk" ends kiosk mode.
+- With "Exit from the notification shade" on (Admin screen → Kiosk), swipe down from the top
+  edge and tap "Kiosk is on" to get the same PIN prompt, with no key pressed. Other apps'
+  notifications also show in the shade during kiosk; lock task mode stops them from opening
+  anything outside the kiosk, and quick settings stay off.
 - After 5 wrong PINs, entry is blocked for 30 s, doubling each round up to 15 minutes.
+
+## Kiosk hours
+
+Admin screen → Startup → Kiosk hours starts and stops kiosk mode by itself at set times on
+chosen days (one window a day; an end earlier than the start ends the next day). A notification
+warns 1 minute before a start. A manual Start or Stop holds until the next scheduled change.
+While kiosk hours are on they decide the state after a reboot, and they follow the device's
+clock and time zone. A scheduled start that can't happen (no PIN, no apps, no exit) is skipped,
+and the admin home says why.
 
 ## Recovery
 
