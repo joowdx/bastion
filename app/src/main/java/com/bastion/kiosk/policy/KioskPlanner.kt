@@ -21,6 +21,7 @@ class KioskPlanner(
         active: Boolean,
         knoxReady: Boolean = false,
         extraPackages: List<String> = emptyList(),
+        previousLauncher: String? = null,
     ): PolicyPlan {
         val managed = managedRestrictions(config)
         val always = alwaysRestrictions(config)
@@ -36,6 +37,9 @@ class KioskPlanner(
                 stayOnWhilePluggedIn = false,
                 // Home only while kiosk runs: a Home hop through Bastion drops the close animation.
                 bastionIsHome = false,
+                launcherHome = previousLauncher?.takeIf {
+                    '/' in it && it.substringBefore('/').let { pkg -> pkg.isNotEmpty() && pkg != selfPackage }
+                },
                 knox = KnoxPlan(),
                 permissionsReleased = config.cleanPackages(selfPackage),
             )

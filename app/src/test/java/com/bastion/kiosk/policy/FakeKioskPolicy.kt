@@ -10,6 +10,7 @@ class FakeKioskPolicy(var deviceOwner: Boolean = true) : KioskPolicy {
     var camera = false
     var stayOn = false
     var home = false
+    var launcherHome: String? = null
     val grantedApps = mutableSetOf<String>()
 
     override fun isDeviceOwner() = deviceOwner
@@ -22,7 +23,9 @@ class FakeKioskPolicy(var deviceOwner: Boolean = true) : KioskPolicy {
     }
     override fun setCameraDisabled(disabled: Boolean) { calls += "camera"; camera = disabled }
     override fun setStayOnWhilePluggedIn(enabled: Boolean) { calls += "stayOn"; stayOn = enabled }
-    override fun setPersistentHome(enabled: Boolean) { calls += "home"; home = enabled }
+    override fun setPersistentHome(enabled: Boolean, launcher: String?) {
+        calls += "home"; home = enabled; launcherHome = launcher.takeUnless { enabled }
+    }
     override fun setAppPermissionsGranted(pkg: String, granted: Boolean) {
         calls += "permissions"
         if (granted) grantedApps += pkg else grantedApps -= pkg

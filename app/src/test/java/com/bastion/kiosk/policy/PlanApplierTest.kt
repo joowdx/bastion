@@ -5,6 +5,7 @@ import com.bastion.kiosk.config.Hardening
 import com.bastion.kiosk.config.KioskConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,6 +63,17 @@ class PlanApplierTest {
         fake.home = true
         PlanApplier.apply(fake, planner.plan(allOn.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), active = false))
         assertFalse(fake.home)
+    }
+
+    @Test fun offPlanPointsHomeAtTheLauncherAndOnPlanTakesItBack() {
+        val launcher = "com.example.launcher/com.example.Home"
+        val fake = FakeKioskPolicy()
+        PlanApplier.apply(fake, planner.plan(allOn, active = false, previousLauncher = launcher))
+        assertFalse(fake.home)
+        assertEquals(launcher, fake.launcherHome)
+        PlanApplier.apply(fake, planner.plan(allOn, active = true, previousLauncher = launcher))
+        assertTrue(fake.home)
+        assertNull(fake.launcherHome)
     }
 
     // --- 009 T012 ---

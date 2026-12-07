@@ -9,7 +9,11 @@ interface KioskPolicy {
     fun setUserRestriction(key: String, enabled: Boolean)
     fun setCameraDisabled(disabled: Boolean)
     fun setStayOnWhilePluggedIn(enabled: Boolean)
-    fun setPersistentHome(enabled: Boolean)
+    /**
+     * [enabled] routes Home to Bastion. Otherwise Home goes to [launcher] (`pkg/activity`) if set,
+     * or Bastion's rule is just removed.
+     */
+    fun setPersistentHome(enabled: Boolean, launcher: String?)
     /**
      * [granted] true grants every runtime permission [pkg] requests and locks it; false hands
      * them back to the user without revoking anything.

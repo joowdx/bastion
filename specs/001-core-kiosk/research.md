@@ -46,6 +46,18 @@
   While kiosk was off, every app close went through `KioskHomeActivity` and its forward, which
   drops the system's close-to-home animation. With "Always kiosk", the normal launcher now shows
   for a few seconds after a reboot, until the `BOOT_COMPLETED` receiver starts kiosk.
+- **Amended 2026-12-07 (v0.10.2)**: removing Bastion's rule isn't enough. Adding a persistent
+  HOME also makes Android hand the HOME role (the default Home app) to that package
+  (`PreferredActivityHelper.updateDefaultHomeNotLocked`). Clearing the rule leaves the role where
+  it is, so Bastion stayed the default Home after every stop. Now:
+  - Kiosk start records the device's default launcher, unless it's Bastion or a chooser.
+  - The off plan points the persistent HOME at that launcher, which takes the role back.
+    Device owners may target any installed package
+    (`DevicePolicyManagerService.addPersistentPreferredActivity`).
+  - Removing device owner clears the rule, and the launcher keeps the role.
+  - While Bastion is device owner and kiosk is off, the Home app can't be changed in Settings.
+  - Bastion re-applies its plan after every update (`resumeAfterUpdate`), so a fix like this
+    takes effect without a kiosk start and stop.
 
 ## R5. Admin exit key combo
 

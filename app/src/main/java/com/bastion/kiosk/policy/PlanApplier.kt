@@ -16,6 +16,6 @@ object PlanApplier {
         plan.permissionsReleased.forEach { policy.setAppPermissionsGranted(it, false) }
         plan.grants.forEach { policy.grantPermission(it.pkg, it.permission) }
         policy.setStayOnWhilePluggedIn(plan.stayOnWhilePluggedIn)
-        policy.setPersistentHome(plan.bastionIsHome)
+        policy.setPersistentHome(plan.bastionIsHome, plan.launcherHome)
     }
 }

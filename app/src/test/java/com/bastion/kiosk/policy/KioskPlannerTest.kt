@@ -8,6 +8,7 @@ import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,6 +118,16 @@ class KioskPlannerTest {
         assertFalse(planner.plan(single.copy(bootBehavior = BootBehavior.ALWAYS_KIOSK), false).bastionIsHome)
         assertFalse(planner.plan(single.copy(bootBehavior = BootBehavior.RESTORE_PREVIOUS), false).bastionIsHome)
         assertFalse(planner.plan(single.copy(bootBehavior = BootBehavior.OFF), false).bastionIsHome)
+    }
+
+    @Test fun `off plan hands home to the recorded launcher`() {
+        val launcher = "com.sec.android.app.launcher/com.android.launcher3.Launcher"
+        assertEquals(launcher, planner.plan(single, false, previousLauncher = launcher).launcherHome)
+        assertNull(planner.plan(single, true, previousLauncher = launcher).launcherHome)
+        assertNull(planner.plan(single, false).launcherHome)
+        assertNull(planner.plan(single, false, previousLauncher = "$self/x.Home").launcherHome)
+        assertNull(planner.plan(single, false, previousLauncher = "no-slash").launcherHome)
+        assertNull(planner.plan(single, false, previousLauncher = "/x.Home").launcherHome)
     }
 
     @Test fun `knox plan is empty unless knox is ready`() {

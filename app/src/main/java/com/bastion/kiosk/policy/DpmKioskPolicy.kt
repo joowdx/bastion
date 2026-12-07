@@ -52,15 +52,26 @@ class DpmKioskPolicy(private val context: Context) : KioskPolicy {
         dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, value.toString())
     }
 
-    override fun setPersistentHome(enabled: Boolean) = guard("home") {
-        dpm.clearPackagePersistentPreferredActivities(admin, context.packageName)
-        if (enabled) {
+    override fun setPersistentHome(enabled: Boolean, launcher: String?) = guard("home") {
+        // Clear every Home rule Bastion may have set, whichever launcher it pointed at before.
+        homePackages().forEach { dpm.clearPackagePersistentPreferredActivities(admin, it) }
+        val target = if (enabled) home else launcher?.let(ComponentName::unflattenFromString)
+        if (target != null) {
             val filter = IntentFilter(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME)
                 addCategory(Intent.CATEGORY_DEFAULT)
             }
-            dpm.addPersistentPreferredActivity(admin, filter, home)
+            // Android also makes target the default Home app (PreferredActivityHelper
+            // .updateDefaultHomeNotLocked); Android skips it if the package isn't installed.
+            dpm.addPersistentPreferredActivity(admin, filter, target)
         }
+    }
+
+    private fun homePackages(): Set<String> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return context.packageManager.queryIntentActivities(intent, 0)
+            .map { it.activityInfo.packageName }
+            .toSet() + context.packageName
     }
 
     override fun setAppPermissionsGranted(pkg: String, granted: Boolean) {

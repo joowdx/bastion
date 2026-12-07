@@ -131,6 +131,7 @@ class KioskController(
                     if (problems.isNotEmpty()) return@withLock problems
                     // 006 T031 (research R7): quieting other apps adds no wait here. Writing
                     // `active` is all it takes; BastionApp's collector schedules the job.
+                    recordDefaultLauncher()
                     store.setActive(true)
                     applyPlan(config, active = true)
                     log("on-plan", t0)
@@ -214,11 +215,13 @@ class KioskController(
     /**
      * After Bastion itself is updated: Android ended lock task with the old process, so re-apply
      * the plan and report whether the kiosk screen should come back. True only if kiosk was on.
+     * The plan is re-applied while off too, so a new release's off plan (such as giving Home back)
+     * takes effect without a start and stop.
      */
     suspend fun resumeAfterUpdate(): Boolean {
-        if (!policy.isDeviceOwner() || !store.state().active) return false
+        if (!policy.isDeviceOwner()) return false
         reapply()
-        return true
+        return store.state().active
     }
 
     /**
@@ -235,7 +238,13 @@ class KioskController(
         val control = appControl()
         val owed = control?.restoreForOwnerRemoval().orEmpty()
         control?.forgetSetup()
-        val removed = mutex.withLock { withContext(io) { policy.clearDeviceOwner() } }
+        val removed = mutex.withLock {
+            withContext(io) {
+                // The launcher keeps the default Home; the rule itself goes with the owner.
+                policy.setPersistentHome(enabled = false, launcher = null)
+                policy.clearDeviceOwner()
+            }
+        }
         return OwnerRemoval(removed, owed)
     }
 
@@ -281,6 +290,19 @@ class KioskController(
         return action
     }
 
+    /**
+     * Records the device's default launcher just before Bastion takes Home, so the off plan can
+     * hand Home back to it. Skipped when Bastion or a chooser is the default; the earlier record
+     * then stays.
+     */
+    private suspend fun recordDefaultLauncher() {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val info = context.packageManager
+            .resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo ?: return
+        if (info.packageName in setOf(self, "android", "com.android.settings")) return
+        store.setPreviousLauncher("${info.packageName}/${info.name}")
+    }
+
     /** Records the launcher Bastion replaces, so HOME can forward to it when kiosk is off. */
     suspend fun rememberPreviousLauncher() {
         if (store.state().previousLauncher != null) return
@@ -303,7 +325,9 @@ class KioskController(
         if (!policy.isDeviceOwner()) return@withContext
         val knoxReady = knox.isAvailable() &&
             store.knoxLicense.first().status == KnoxStatus.ACTIVE
-        val plan = planner.plan(config, active, knoxReady, listOfNotNull(filePicker))
+        val plan = planner.plan(
+            config, active, knoxReady, listOfNotNull(filePicker), store.state().previousLauncher,
+        )
 
         PlanApplier.apply(policy, plan)
 

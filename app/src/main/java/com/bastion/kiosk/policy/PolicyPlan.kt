@@ -10,6 +10,11 @@ data class PolicyPlan(
     val cameraDisabled: Boolean,
     val stayOnWhilePluggedIn: Boolean,
     val bastionIsHome: Boolean,
+    /**
+     * Launcher (`pkg/activity`) Home goes to while Bastion isn't Home. Pointing Home there also
+     * makes Android give the default Home app back to it; only clearing Bastion's rule doesn't.
+     */
+    val launcherHome: String? = null,
     /** Apps whose runtime permissions are granted and locked. */
     val permissionsGranted: List<String> = emptyList(),
     /** Apps whose permissions go back to the user's control (grants already given stay). */
