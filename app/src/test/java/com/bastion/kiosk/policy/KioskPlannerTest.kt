@@ -49,7 +49,7 @@ class KioskPlannerTest {
         assertEquals(listOf(self, "c", "a", "b"), planner.plan(cfg, active = true).lockTaskPackages)
     }
 
-    @Test fun `home overview and power menu are never enabled`() {
+    @Test fun `home overview and power menu stay off without the shade exit`() {
         for (fs in listOf(true, false)) for (sb in listOf(true, false)) {
             val f = planner.plan(single.copy(fullScreen = fs, statusBar = sb), active = true).lockTaskFeatures
             assertEquals(0, f and (LockTaskFeature.HOME or LockTaskFeature.OVERVIEW or LockTaskFeature.GLOBAL_ACTIONS))
@@ -189,5 +189,53 @@ class KioskPlannerTest {
         )
         assertEquals(listOf("com.shop.pos"), plan.permissionsGranted)
         assertEquals(listOf(selfNotifications), plan.grants)
+    }
+
+    // --- 009 T009: the shade exit's lock task features (research R1, data-model.md PolicyPlan) ---
+
+    private val shadeFeatures = LockTaskFeature.SYSTEM_INFO or LockTaskFeature.NOTIFICATIONS or LockTaskFeature.HOME
+
+    @Test fun `the notifications constant mirrors the platform value`() {
+        assertEquals(DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS, LockTaskFeature.NOTIFICATIONS)
+    }
+
+    @Test fun `shade exit on gives system info, notifications and home in every display setting`() {
+        for (mode in KioskMode.entries) for (fs in listOf(true, false)) for (sb in listOf(true, false)) {
+            val cfg = single.copy(mode = mode, fullScreen = fs, statusBar = sb, shadeExit = true)
+            assertEquals("mode=$mode fs=$fs sb=$sb", shadeFeatures, planner.plan(cfg, active = true).lockTaskFeatures)
+        }
+    }
+
+    @Test fun `shade exit on never enables overview, the power menu or keyguard`() {
+        val f = planner.plan(single.copy(shadeExit = true), active = true).lockTaskFeatures
+        assertEquals(0, f and (LockTaskFeature.OVERVIEW or LockTaskFeature.GLOBAL_ACTIONS or LockTaskFeature.KEYGUARD))
+    }
+
+    @Test fun `shade exit off keeps today's features`() {
+        for (fs in listOf(true, false)) for (sb in listOf(true, false)) {
+            val cfg = single.copy(fullScreen = fs, statusBar = sb)
+            val expected = if (!fs && sb) LockTaskFeature.SYSTEM_INFO else LockTaskFeature.NONE
+            assertEquals("fs=$fs sb=$sb", expected, planner.plan(cfg, active = true).lockTaskFeatures)
+            assertEquals(expected, planner.plan(cfg.copy(shadeExit = false), active = true).lockTaskFeatures)
+        }
+    }
+
+    @Test fun `the off plan is the same with or without the shade exit`() {
+        for (fs in listOf(true, false)) for (sb in listOf(true, false)) {
+            val cfg = single.copy(fullScreen = fs, statusBar = sb)
+            val off = planner.plan(cfg, active = false)
+            assertEquals(off, planner.plan(cfg.copy(shadeExit = true), active = false))
+            assertEquals(LockTaskFeature.NONE, off.lockTaskFeatures)
+        }
+    }
+
+    @Test fun `the shade exit leaves the status bar disable flag alone`() {
+        for (active in listOf(true, false)) {
+            assertEquals(
+                planner.plan(single, active).statusBarDisabled,
+                planner.plan(single.copy(shadeExit = true), active).statusBarDisabled,
+            )
+        }
+        assertTrue(planner.plan(single.copy(shadeExit = true), active = true).statusBarDisabled)
     }
 }

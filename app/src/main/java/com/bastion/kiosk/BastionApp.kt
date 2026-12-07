@@ -35,7 +35,7 @@ class BastionApp : Application() {
     val store by lazy { KioskConfigStore(this) }
     val knox: KnoxPolicy by lazy { KnoxPolicyFactory.create(this) }
     val controller: KioskController by lazy {
-        KioskController(this, store, DpmKioskPolicy(this), knox, Dispatchers.IO, appControl = { appControl })
+        KioskController(this, store, DpmKioskPolicy(this), knox, Dispatchers.IO, appControl = { appControl }, exitNotifier = { exitNotifier })
     }
 
     /** 009: the shade exit notification and the kiosk hours warning. */

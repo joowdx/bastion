@@ -36,6 +36,10 @@ internal object PreviewAdmin {
     val starting = off.copy(switching = KioskSwitch.STARTING)
     val stopping = off.copy(switching = KioskSwitch.STOPPING)
 
+    /** 009: the notification-shade exit on, and on but blocked. */
+    val shadeOn = off.copy(config = off.config.copy(shadeExit = true))
+    val shadeBlocked = shadeOn.copy(notificationsUsable = false)
+
     /** App control states (008 contracts/admin-home-app-control.md). */
     private val readySetup = AppControlSetup(canWriteSecureSettings = true, hasKey = true, needsRepair = false)
     private val quietOn = on.copy(config = on.config.copy(hardening = on.config.hardening.copy(quietOtherApps = true)))
@@ -79,5 +83,6 @@ internal object PreviewAdmin {
         override fun install() = Unit
         override fun removeOwner() = Unit
         override fun activateKnox(key: String) = Unit
+        override fun allowNotifications(openSettings: Boolean) = Unit
     }
 }

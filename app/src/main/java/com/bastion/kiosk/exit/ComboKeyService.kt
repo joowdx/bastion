@@ -55,14 +55,19 @@ class ComboKeyService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
-    /** FR-008b: the combo is gone, so bring Bastion's fallback (with the corner gesture) forward. */
+    /**
+     * FR-008b: the combo is gone, so bring Bastion's fallback (with the corner gesture) forward,
+     * unless the notification-shade exit still works (009 FR-009).
+     */
     override fun onUnbind(intent: Intent?): Boolean {
         handler.removeCallbacks(poll)
         val app = BastionApp.from(this)
         app.scope.launch {
             val config = app.store.config()
-            if (app.store.state().active && config.mode == KioskMode.SINGLE_APP) {
-                KioskHomeActivity.open(this@ComboKeyService, comboLost = true)
+            if (app.store.state().active && config.mode == KioskMode.SINGLE_APP &&
+                OnDeviceExit.SHADE !in app.controller.onDeviceExits(config)
+            ) {
+                KioskHomeActivity.open(this@ComboKeyService, exitLost = true)
             }
         }
         return super.onUnbind(intent)

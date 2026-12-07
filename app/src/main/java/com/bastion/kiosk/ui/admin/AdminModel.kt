@@ -6,9 +6,11 @@ import com.bastion.kiosk.appcontrol.StoredStatus
 import com.bastion.kiosk.auth.PinGate
 import com.bastion.kiosk.config.ImportPreview
 import com.bastion.kiosk.config.KioskConfig
-import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.config.KioskState
 import com.bastion.kiosk.config.KnoxLicense
+import com.bastion.kiosk.exit.OnDeviceExit
+import com.bastion.kiosk.exit.OnDeviceExits
+import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.policy.KioskSwitch
 import com.bastion.kiosk.policy.StartProblem
 
@@ -55,6 +57,8 @@ data class AdminUi(
     /** The running start or stop, if any (007 data-model.md KioskSwitch). */
     val switching: KioskSwitch = KioskSwitch.IDLE,
     val appControl: AppControlUi = AppControlUi(),
+    /** 009: Bastion's notifications allowed and its exit channel on (ExitNotifier.usable). */
+    val notificationsUsable: Boolean = true,
 ) {
     /** Kiosk off and Bastion able to manage the device (004 FR-009a). */
     val manage: Boolean get() = !state.active && deviceOwner
@@ -65,8 +69,29 @@ data class AdminUi(
             if (!deviceOwner) add(StartProblem.NOT_DEVICE_OWNER)
             if (!hasPin) add(StartProblem.NO_PIN)
             if (!config.hasRequiredApps(selfPackage)) add(StartProblem.NO_APPS)
-            if (config.mode == KioskMode.SINGLE_APP && !comboOn) add(StartProblem.COMBO_SERVICE_OFF)
+            if (!OnDeviceExits.enough(config.mode, onDeviceExits)) add(StartProblem.NO_DEVICE_EXIT)
         }
+
+    /** Why the shade exit can't work right now, or null (009 contracts/admin-ui.md "Kiosk › Exit group"). */
+    val shadeBlock: ShadeBlock?
+        get() = when {
+            !notificationsUsable -> ShadeBlock.NOTIFICATIONS_BLOCKED
+            knoxAvailable && knox.status == KnoxStatus.ACTIVE && config.fullScreen && config.knox.hideSystemBars ->
+                ShadeBlock.KNOX_HIDES_BARS
+            else -> null
+        }
+
+    /** The same set as KioskController.onDeviceExits (009 data-model.md OnDeviceExits). */
+    val onDeviceExits: Set<OnDeviceExit>
+        get() = OnDeviceExits.available(comboOn, config.shadeExit, shadeBlock == null)
+}
+
+/** 009: why the shade exit is turned on but can't be used. */
+enum class ShadeBlock { NOTIFICATIONS_BLOCKED, KNOX_HIDES_BARS }
+
+fun ShadeBlock.message() = when (this) {
+    ShadeBlock.NOTIFICATIONS_BLOCKED -> "Bastion's notifications are blocked"
+    ShadeBlock.KNOX_HIDES_BARS -> "Hidden by Knox system bars"
 }
 
 /** What the admin screens can ask AdminActivity to do. Every callback keeps its v0.5.0 behaviour. */
@@ -88,11 +113,16 @@ interface AdminActions {
     fun install()
     fun removeOwner()
     fun activateKnox(key: String)
+    /**
+     * 009 research R3: grants Bastion's notifications back. If they stay blocked and [openSettings]
+     * is set, opens Bastion's notification settings so the admin can turn them on.
+     */
+    fun allowNotifications(openSettings: Boolean = true)
 }
 
 fun StartProblem.message() = when (this) {
     StartProblem.NOT_DEVICE_OWNER -> "Bastion must be the device owner."
     StartProblem.NO_PIN -> "Set an admin PIN first."
     StartProblem.NO_APPS -> "Choose the app(s) for kiosk mode."
-    StartProblem.COMBO_SERVICE_OFF -> "Turn on the exit key combo in Accessibility settings."
+    StartProblem.NO_DEVICE_EXIT -> "Turn on the exit key combo or Exit from the notification shade."
 }

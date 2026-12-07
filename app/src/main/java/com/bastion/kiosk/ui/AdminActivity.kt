@@ -60,6 +60,7 @@ import java.io.ByteArrayOutputStream
 open class AdminActivity : ComponentActivity() {
     private val app by lazy { BastionApp.from(this) }
     private var comboOn by mutableStateOf(false)
+    private var notificationsUsable by mutableStateOf(true)
     private var deviceOwner by mutableStateOf(false)
     private var transferMessage by mutableStateOf<TransferMessage?>(null)
     private var pendingImport by mutableStateOf<Pair<ConfigBundle, ImportPreview>?>(null)
@@ -100,6 +101,23 @@ open class AdminActivity : ComponentActivity() {
             lifecycleScope.launch { app.store.setPin(pin) }
         }
 
+        override fun allowNotifications(openSettings: Boolean) {
+            lifecycleScope.launch {
+                app.controller.allowNotifications()
+                notificationsUsable = app.exitNotifier.usable()
+                // The grant can't turn a blocked app or exit channel back on; the admin can.
+                if (!notificationsUsable && openSettings) {
+                    keepPage = true
+                    runCatching {
+                        startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+                        )
+                    }
+                }
+            }
+        }
+
         override fun openAccessibility() {
             keepPage = true
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -124,6 +142,7 @@ open class AdminActivity : ComponentActivity() {
                 } else {
                     // Something changed behind the screen's back; show the live state again.
                     comboOn = ComboKeyService.isEnabled(this@AdminActivity)
+                    notificationsUsable = app.exitNotifier.usable()
                     deviceOwner = app.controller.isDeviceOwner()
                 }
             }
@@ -186,6 +205,7 @@ open class AdminActivity : ComponentActivity() {
                             knoxAvailable = app.knox.isAvailable(),
                             deviceOwner = deviceOwner,
                             comboOn = comboOn,
+                            notificationsUsable = notificationsUsable,
                             selfPackage = packageName,
                             update = updates?.let { u -> updateUi(u) } ?: UpdateUi(),
                             transferMessage = transferMessage,
@@ -239,6 +259,7 @@ open class AdminActivity : ComponentActivity() {
         super.onResume()
         keepPage = false
         comboOn = ComboKeyService.isEnabled(this)
+        notificationsUsable = app.exitNotifier.usable()
         deviceOwner = app.controller.isDeviceOwner()
         // Setup may have finished in SelfProvisionActivity (006 T040).
         lifecycleScope.launch { appSetup = app.appControl.setup() }

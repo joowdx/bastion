@@ -45,7 +45,7 @@ import androidx.lifecycle.lifecycleScope
 import com.bastion.kiosk.BastionApp
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskMode
-import com.bastion.kiosk.exit.ComboKeyService
+import com.bastion.kiosk.exit.OnDeviceExit
 import com.bastion.kiosk.policy.AppExits
 import com.bastion.kiosk.policy.RelaunchTracker
 import com.bastion.kiosk.ui.apps.LaunchableApp
@@ -85,6 +85,8 @@ class KioskHomeActivity : ComponentActivity() {
     private var launchedAt = 0L
     private var launchedAtWall = 0L
     private var pendingLaunch: Job? = null
+    /** 009 research R1: Home (allowed with the shade exit) came here; the next resume isn't an app exit. */
+    private var homePressed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,6 +120,7 @@ class KioskHomeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePressed = true
     }
 
     override fun onResume() {
@@ -150,11 +153,20 @@ class KioskHomeActivity : ComponentActivity() {
         }
     }
 
-    /** Pinned app came back to us: relaunch it, unless it failed too often (FR-016a). */
-    private fun onSingleAppResume(c: KioskConfig) {
-        if (intent.getBooleanExtra(EXTRA_COMBO_LOST, false) || !ComboKeyService.isEnabled(this)) {
-            intent.removeExtra(EXTRA_COMBO_LOST)
-            fallback = COMBO_LOST_MESSAGE
+    /**
+     * Pinned app came back to us: relaunch it, unless it failed too often (FR-016a). A Home press
+     * relaunches it without counting as a failure (009 research R1).
+     */
+    private suspend fun onSingleAppResume(c: KioskConfig) {
+        val home = homePressed
+        homePressed = false
+        val exitLost = intent.getBooleanExtra(EXTRA_EXIT_LOST, false)
+        intent.removeExtra(EXTRA_EXIT_LOST)
+        // 009 FR-009: the fallback only when no on-device exit is left. The flag comes from the
+        // combo's unbind, when the setting may still list the service.
+        val onDevice = app.controller.onDeviceExits(c).let { if (exitLost) it - OnDeviceExit.COMBO else it }
+        if (onDevice.isEmpty()) {
+            fallback = lostExitMessage(shadeExitOn = c.shadeExit)
             return
         }
         val pkg = c.cleanPackages(packageName).firstOrNull() ?: run {
@@ -164,7 +176,7 @@ class KioskHomeActivity : ComponentActivity() {
         val endedAt = SystemClock.elapsedRealtime()
         pendingLaunch?.cancel()
         pendingLaunch = lifecycleScope.launch {
-            if (launchedPinned) {
+            if (launchedPinned && !home) {
                 // The delay also gives Android time to write the crash record.
                 delay(RELAUNCH_DELAY_MS)
                 val crashed = withContext(Dispatchers.IO) { exits.crashedSince(pkg, launchedAtWall) }
@@ -230,19 +242,27 @@ class KioskHomeActivity : ComponentActivity() {
 
     companion object {
         private const val RELAUNCH_DELAY_MS = 500L
-        private const val COMBO_LOST_MESSAGE =
-            "The exit key combo stopped working. Tap the top-left corner 5 times to open the admin PIN."
+        private const val CORNER_TAPS = "Tap the top-left corner 5 times to open the admin PIN."
 
-        private const val EXTRA_COMBO_LOST = "combo_lost"
+        /** Says which on-device exit stopped and names the corner taps on this screen (009 FR-009). */
+        private fun lostExitMessage(shadeExitOn: Boolean): String =
+            if (shadeExitOn) {
+                "Exit from the notification shade stopped working. $CORNER_TAPS"
+            } else {
+                "The exit key combo stopped working. $CORNER_TAPS"
+            }
+
+        private const val EXTRA_EXIT_LOST = "exit_lost"
 
         /** True while the fallback screen shows; [KioskReturn] then just finishes the session screen. */
         @Volatile var fallbackShowing = false
             private set
 
-        fun open(context: Context, comboLost: Boolean = false) {
+        /** [exitLost]: the last on-device exit stopped working (001 FR-008b, 009 FR-009). */
+        fun open(context: Context, exitLost: Boolean = false) {
             context.startActivity(
                 Intent(context, KioskHomeActivity::class.java)
-                    .putExtra(EXTRA_COMBO_LOST, comboLost)
+                    .putExtra(EXTRA_EXIT_LOST, exitLost)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             )
         }

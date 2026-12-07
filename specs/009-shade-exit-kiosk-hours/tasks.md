@@ -95,13 +95,13 @@ the admin screen with no key pressed.
 
 ### Tests
 
-- [ ] T009 [P] [US1] Extend `test/…/policy/KioskPlannerTest.kt`. While active:
+- [X] T009 [P] [US1] Extend `test/…/policy/KioskPlannerTest.kt`. While active:
   - `shadeExit = true` gives the features `SYSTEM_INFO | NOTIFICATIONS | HOME`, with and without
     full screen and the status bar setting;
   - `shadeExit = false` keeps today's features;
   - the off plan is unchanged;
   - `statusBarDisabled` is unchanged (research R1, data-model.md PolicyPlan).
-- [ ] T010 [P] [US1] Write `test/…/exit/ExitNotifierTest.kt` against a `FakeExitNotifier`/recording
+- [X] T010 [P] [US1] Write `test/…/exit/ExitNotifierTest.kt` against a `FakeExitNotifier`/recording
   seam. Cover:
   - `KioskController.start` posts the exit notification only when `shadeExit` is on;
   - every stop route cancels it (FR-010);
@@ -111,7 +111,7 @@ the admin screen with no key pressed.
 
 ### Implementation
 
-- [ ] T011 [US1] Change `features()` in `…/policy/KioskPlanner.kt` so T009 passes.
+- [X] T011 [US1] Change `features()` in `…/policy/KioskPlanner.kt` so T009 passes.
 - [X] T012 [US1] Add `grantPermission(pkg: String, permission: String)` to `…/policy/KioskPolicy.kt`.
   - Don't reuse `setAppPermissionsGranted`: it grants every runtime permission the package
     declares, which is too broad for Bastion itself.
@@ -131,16 +131,16 @@ the admin screen with no key pressed.
     `hideWarning()` removes it (contracts/admin-ui.md "Warning notification"). US3 uses both.
   - `usable(): Boolean`: notifications are enabled and the `kiosk_exit` channel importance isn't
     NONE (research R3).
-- [ ] T014 [US1] Wire `ExitNotifier` into `…/policy/KioskController.kt` so T010 passes:
+- [X] T014 [US1] Wire `ExitNotifier` into `…/policy/KioskController.kt` so T010 passes:
   - after the on plan, `showExit()` if `shadeExit`;
   - in the off plan or stop, `hideExit()`;
   - in `reapply()` (config change during kiosk), show or hide to match.
-- [ ] T015 [US1] In `…/ui/KioskHomeActivity.kt`, override `onNewIntent`. An intent with
+- [X] T015 [US1] In `…/ui/KioskHomeActivity.kt`, override `onNewIntent`. An intent with
   `CATEGORY_HOME` marks the next `onSingleAppResume` as a Home press. The relaunch then happens
   without calling `RelaunchTracker.onAppEnded` (research R1, plan Risks). Add the case to
   `test/…/policy/RelaunchTrackerTest.kt` if the logic moves into a pure helper. Otherwise cover it
   in quickstart G5.
-- [ ] T016 [P] [US1] Add the "Exit from the notification shade" row to the Exit group in
+- [X] T016 [P] [US1] Add the "Exit from the notification shade" row to the Exit group in
   `…/ui/admin/pages/KioskPage.kt`:
   - it shows in both modes;
   - its summary and footer follow contracts/admin-ui.md "Kiosk › Exit group";
@@ -148,7 +148,7 @@ the admin screen with no key pressed.
   - the "Allow" action calls T012's grant.
   - Add the new fields to `AdminUi` in `…/ui/admin/AdminModel.kt`, plus dark and light previews
     with the row on.
-- [ ] T017 [P] [US1] In `…/ui/admin/pages/DisplayPage.kt`, the "Show status bar" summary reads
+- [X] T017 [P] [US1] In `…/ui/admin/pages/DisplayPage.kt`, the "Show status bar" summary reads
   "Clock and battery only" while `shadeExit` is on, as in contracts/admin-ui.md "Display".
 - [ ] T018 [US1] Gate release:
   - bump the version;
@@ -177,7 +177,7 @@ last on-device exit brings Bastion's screen forward.
 
 ### Tests
 
-- [ ] T020 [P] [US2] Write `test/…/exit/OnDeviceExitsTest.kt` for data-model.md
+- [X] T020 [P] [US2] Write `test/…/exit/OnDeviceExitsTest.kt` for data-model.md
   `OnDeviceExits.available`. Cover:
   - each combination of combo on, shade exit on and shade usable;
   - multi-app mode needs nothing;
@@ -185,17 +185,17 @@ last on-device exit brings Bastion's screen forward.
 
 ### Implementation
 
-- [ ] T021 [US2] Implement `…/exit/OnDeviceExits.kt` so T020 passes.
-- [ ] T022 [US2] Rename `StartProblem.COMBO_SERVICE_OFF` to `NO_DEVICE_EXIT`. Use
+- [X] T021 [US2] Implement `…/exit/OnDeviceExits.kt` so T020 passes.
+- [X] T022 [US2] Rename `StartProblem.COMBO_SERVICE_OFF` to `NO_DEVICE_EXIT`. Use
   `OnDeviceExits` in both `KioskController.startProblems` (`…/policy/KioskController.kt`) and
   `…/ui/admin/AdminModel.kt` line ~68. The text becomes "Turn on the exit key combo or Exit from the
   notification shade." (FR-008, contracts/admin-ui.md). Update the matching item in
   `…/ui/setup/SetupSection.kt` so it names both choices and is done when either exit is available.
-- [ ] T023 [US2] In `…/ui/KioskHomeActivity.kt` `onSingleAppResume`, show the lost-exit fallback only
+- [X] T023 [US2] In `…/ui/KioskHomeActivity.kt` `onSingleAppResume`, show the lost-exit fallback only
   when `OnDeviceExits.available` is empty (FR-009). The message names the corner taps on that screen
   and says which exit stopped. In `…/exit/ComboKeyService.kt` `onUnbind`, open
   `KioskHomeActivity` with `comboLost = true` only when the shade exit isn't usable either.
-- [ ] T024 [US2] Create `…/exit/NotificationStateReceiver.kt` for
+- [X] T024 [US2] Create `…/exit/NotificationStateReceiver.kt` for
   `NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED` and
   `ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED`, and register it in the manifest. While single-app
   kiosk is active and `OnDeviceExits.available` is empty, it opens `KioskHomeActivity` with the

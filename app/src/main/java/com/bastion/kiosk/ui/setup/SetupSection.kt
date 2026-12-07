@@ -93,9 +93,10 @@ private fun Command(text: String) {
 }
 
 /**
- * The unfinished setup items (FR-008a): admin PIN and, in single-app mode, the exit key combo.
- * Shown on the admin home only while one is not done; each row opens Kiosk → Exit
- * (contracts/admin-navigation.md).
+ * The unfinished setup items (FR-008a): admin PIN and, in single-app mode, an on-device exit: the
+ * exit key combo or Exit from the notification shade (009 FR-008). Shown on the admin home only
+ * while one is not done; each row opens Kiosk → Exit (contracts/admin-navigation.md).
+ * [shadeOn]: the shade exit is turned on and usable.
  */
 @Composable
 fun SetupChecklist(
@@ -104,6 +105,7 @@ fun SetupChecklist(
     comboOn: Boolean,
     onOpenExit: () -> Unit,
     onOpenAccessibility: () -> Unit,
+    shadeOn: Boolean = false,
 ) {
     Group(header = "Finish setup") {
         StatusRow(
@@ -112,11 +114,20 @@ fun SetupChecklist(
             onClick = onOpenExit,
         )
         if (comboNeeded) {
+            val done = comboOn || shadeOn
             StatusRow(
-                title = if (comboOn) "Exit key combo on" else "Turn on the exit key combo",
-                summary = "Vol+ and Vol− for 3 s",
-                done = comboOn,
-                actionLabel = if (comboOn) null else "Open settings",
+                title = when {
+                    comboOn -> "Exit key combo on"
+                    shadeOn -> "Exit from the notification shade on"
+                    else -> "Turn on the exit key combo or Exit from the notification shade"
+                },
+                summary = when {
+                    comboOn -> "Vol+ and Vol− for 3 s"
+                    shadeOn -> "Swipe down and tap Exit kiosk"
+                    else -> null
+                },
+                done = done,
+                actionLabel = if (done) null else "Open settings",
                 onAction = onOpenAccessibility,
                 onClick = onOpenExit,
             )

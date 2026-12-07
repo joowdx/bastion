@@ -9,13 +9,17 @@ import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.ui.admin.AdminActions
 import com.bastion.kiosk.ui.admin.AdminCategory
 import com.bastion.kiosk.ui.admin.AdminUi
+import com.bastion.kiosk.ui.admin.ShadeBlock
+import com.bastion.kiosk.ui.admin.message
 import com.bastion.kiosk.ui.admin.rememberAppLabels
 import com.bastion.kiosk.ui.apps.AppPickerDialog
+import com.bastion.kiosk.ui.components.ActionRow
 import com.bastion.kiosk.ui.components.BastionScaffold
 import com.bastion.kiosk.ui.components.Group
 import com.bastion.kiosk.ui.components.NavRow
 import com.bastion.kiosk.ui.components.RadioRow
 import com.bastion.kiosk.ui.components.StatusRow
+import com.bastion.kiosk.ui.components.SwitchRow
 import com.bastion.kiosk.ui.setup.PinDialog
 import com.bastion.kiosk.ui.components.PreviewTheme
 import com.bastion.kiosk.ui.components.LightPreview
@@ -51,7 +55,7 @@ fun KioskPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
                 onClick = { picking = true },
             )
         }
-        Group(header = "Exit") {
+        Group(header = "Exit", footer = if (config.shadeExit) SHADE_EXIT_FOOTER else null) {
             StatusRow(
                 title = "Admin PIN",
                 summary = if (ui.hasPin) "Set" else "Not set",
@@ -67,6 +71,24 @@ fun KioskPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
                     actionLabel = "Open settings",
                     onAction = actions::openAccessibility,
                 )
+            }
+            // 009: shown in both modes; the summary is only the value, the footer explains it.
+            val block = ui.shadeBlock
+            SwitchRow(
+                "Exit from the notification shade",
+                config.shadeExit,
+                { v ->
+                    actions.change { it.copy(shadeExit = v) }
+                    if (v) actions.allowNotifications(openSettings = false) // research R3
+                },
+                summary = when {
+                    !config.shadeExit -> "Off"
+                    block != null -> block.message()
+                    else -> "On"
+                },
+            )
+            if (config.shadeExit && block == ShadeBlock.NOTIFICATIONS_BLOCKED) {
+                ActionRow("Allow Bastion's notifications", onClick = { actions.allowNotifications() })
             }
         }
     }
@@ -87,8 +109,24 @@ fun KioskPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
     }
 }
 
+private const val SHADE_EXIT_FOOTER =
+    "Swipe down and tap Exit kiosk to open the PIN. Other apps' notifications also show in the shade. " +
+        "They can't open apps outside the kiosk."
+
 @DarkPreviews @Composable
 private fun KioskPageDark() = PreviewTheme(true) { KioskPage(PreviewAdmin.off, PreviewAdmin.actions) {} }
 
 @LightPreview @Composable
 private fun KioskPageLight() = PreviewTheme(false) { KioskPage(PreviewAdmin.off, PreviewAdmin.actions) {} }
+
+@DarkPreviews @Composable
+private fun KioskPageShadeDark() = PreviewTheme(true) { KioskPage(PreviewAdmin.shadeOn, PreviewAdmin.actions) {} }
+
+@LightPreview @Composable
+private fun KioskPageShadeLight() = PreviewTheme(false) { KioskPage(PreviewAdmin.shadeOn, PreviewAdmin.actions) {} }
+
+@DarkPreviews @Composable
+private fun KioskPageShadeBlockedDark() = PreviewTheme(true) { KioskPage(PreviewAdmin.shadeBlocked, PreviewAdmin.actions) {} }
+
+@LightPreview @Composable
+private fun KioskPageShadeBlockedLight() = PreviewTheme(false) { KioskPage(PreviewAdmin.shadeBlocked, PreviewAdmin.actions) {} }

@@ -37,7 +37,8 @@ fun DisplayPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
             )
             SwitchRow(
                 "Show status bar", config.statusBar, { v -> actions.change { it.copy(statusBar = v) } },
-                summary = "Clock and battery only, no notification shade",
+                // 009: with the shade exit on, the shade opens over the status bar.
+                summary = if (config.shadeExit) "Clock and battery only" else "Clock and battery only, no notification shade",
                 enabled = !config.fullScreen,
                 disabledReason = "Only applies when Full screen is off",
             )

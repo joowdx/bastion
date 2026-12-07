@@ -72,7 +72,13 @@ class KioskPlanner(
     }
 
     private fun features(config: KioskConfig): Int {
-        // Home and overview stay off in every kiosk config so users cannot leave the task.
+        // 009 research R1: the shade exit needs NOTIFICATIONS, which the platform refuses without
+        // HOME. Home goes to Bastion's own home screen, which keeps the user in the kiosk; quick
+        // settings stay off under lock task whatever the features.
+        if (config.shadeExit) {
+            return LockTaskFeature.SYSTEM_INFO or LockTaskFeature.NOTIFICATIONS or LockTaskFeature.HOME
+        }
+        // Otherwise home and overview stay off so users cannot leave the task.
         // Global actions (power menu) stay off; the power key still turns the screen off.
         var flags = LockTaskFeature.NONE
         if (config.effectiveStatusBar) flags = flags or LockTaskFeature.SYSTEM_INFO

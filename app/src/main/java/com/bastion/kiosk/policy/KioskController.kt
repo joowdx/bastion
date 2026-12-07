@@ -13,8 +13,11 @@ import com.bastion.kiosk.boot.BootAction
 import com.bastion.kiosk.boot.BootDecider
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskConfigStore
-import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.exit.ComboKeyService
+import com.bastion.kiosk.exit.ExitNotice
+import com.bastion.kiosk.exit.ExitNotifier
+import com.bastion.kiosk.exit.OnDeviceExit
+import com.bastion.kiosk.exit.OnDeviceExits
 import com.bastion.kiosk.knox.KnoxPolicy
 import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.ui.AdminActivity
@@ -29,7 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-enum class StartProblem { NOT_DEVICE_OWNER, NO_PIN, NO_APPS, COMBO_SERVICE_OFF }
+enum class StartProblem { NOT_DEVICE_OWNER, NO_PIN, NO_APPS, NO_DEVICE_EXIT }
 
 /**
  * Who asked for a start or stop (009 research R8). Only MANUAL will write or clear a kiosk hours
@@ -50,6 +53,8 @@ class KioskController(
     private val io: CoroutineDispatcher,
     /** 006 app control (animations in [applyPlan], restore before owner removal); null in tests. */
     private val appControl: () -> AppControl? = { null },
+    /** 009: the shade exit's "Kiosk is on" notification, kept in step with every plan. */
+    private val exitNotifier: () -> ExitNotifier,
 ) {
     private val self = context.packageName
     private val planner = KioskPlanner(self, Build.VERSION.SDK_INT)
@@ -75,10 +80,34 @@ class KioskController(
         if (!policy.isDeviceOwner()) add(StartProblem.NOT_DEVICE_OWNER)
         if (!store.hasPin.first()) add(StartProblem.NO_PIN)
         if (!config.hasRequiredApps(self)) add(StartProblem.NO_APPS)
-        if (config.mode == KioskMode.SINGLE_APP && !ComboKeyService.isEnabled(context)) {
-            add(StartProblem.COMBO_SERVICE_OFF) // FR-008a
+        if (!OnDeviceExits.enough(config.mode, onDeviceExits(config))) {
+            add(StartProblem.NO_DEVICE_EXIT) // FR-008a, 009 FR-008
         }
     }
+
+    /** 009 data-model.md OnDeviceExits: the key combo and the shade exit that work right now. */
+    suspend fun onDeviceExits(config: KioskConfig? = null): Set<OnDeviceExit> {
+        @Suppress("NAME_SHADOWING") val config = config ?: store.config()
+        return OnDeviceExits.available(
+            comboOn = ComboKeyService.isEnabled(context),
+            shadeExitOn = config.shadeExit,
+            shadeUsable = config.shadeExit && exitNotifier().usable() && !knoxHidesStatusBar(config),
+        )
+    }
+
+    /**
+     * 009 research R3: grants Bastion's own notifications back through [KioskPolicy]. False when it
+     * can't: not device owner, or below API 33 where notifications aren't a runtime permission.
+     */
+    suspend fun allowNotifications(): Boolean = withContext(io) {
+        policy.isDeviceOwner() && Build.VERSION.SDK_INT >= 33 &&
+            runCatching { policy.grantPermission(self, Permission.POST_NOTIFICATIONS) }.getOrDefault(false)
+    }
+
+    /** Knox hides the system bars in full screen, the shade with them (009 data-model.md). */
+    private suspend fun knoxHidesStatusBar(config: KioskConfig): Boolean =
+        config.fullScreen && config.knox.hideSystemBars && knox.isAvailable() &&
+            store.knoxLicense.first().status == KnoxStatus.ACTIVE
 
     /**
      * Returns the problems that stopped it, an empty list when kiosk is now running, or null when
@@ -95,6 +124,7 @@ class KioskController(
             return withContext(NonCancellable + io) {
                 mutex.withLock {
                     val config = store.config()
+                    if (config.shadeExit) allowNotifications() // 009 R3: before the exit check
                     val problems = startProblems(config)
                     if (problems.isNotEmpty()) return@withLock problems
                     // 006 T031 (research R7): quieting other apps adds no wait here. Writing
@@ -249,7 +279,11 @@ class KioskController(
         store.setPreviousLauncher("${candidate.packageName}/${candidate.name}")
     }
 
-    private suspend fun applyPlan(config: KioskConfig, active: Boolean) = withContext(io) {
+    /** 009 T014: the exit notification follows every plan: start, each stop route and reapply. */
+    private suspend fun applyPlan(config: KioskConfig, active: Boolean) =
+        ExitNotice.around(exitNotifier(), config.shadeExit, active) { applyPolicies(config, active) }
+
+    private suspend fun applyPolicies(config: KioskConfig, active: Boolean) = withContext(io) {
         // 006 T043: animations off during kiosk, back afterwards. Settings only, no adb (R7).
         appControl()?.animations?.apply(off = active && config.hardening.noAnimations)
         if (!policy.isDeviceOwner()) return@withContext
