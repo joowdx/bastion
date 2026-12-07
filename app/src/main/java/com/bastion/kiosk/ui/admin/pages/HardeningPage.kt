@@ -1,13 +1,18 @@
 package com.bastion.kiosk.ui.admin.pages
 
 import androidx.compose.runtime.Composable
+import com.bastion.kiosk.appcontrol.AppControlText
 import com.bastion.kiosk.config.Hardening
 import com.bastion.kiosk.ui.admin.AdminActions
 import com.bastion.kiosk.ui.admin.AdminCategory
 import com.bastion.kiosk.ui.admin.AdminUi
+import com.bastion.kiosk.ui.admin.HomeAppControl
+import com.bastion.kiosk.ui.admin.rememberAppControlText
 import com.bastion.kiosk.ui.components.BastionScaffold
 import com.bastion.kiosk.ui.components.ActionRow
 import com.bastion.kiosk.ui.components.Group
+import com.bastion.kiosk.ui.components.InfoRow
+import com.bastion.kiosk.ui.components.WarningRow
 import com.bastion.kiosk.ui.components.SwitchRow
 import com.bastion.kiosk.ui.components.PreviewTheme
 import com.bastion.kiosk.ui.components.LightPreview
@@ -51,38 +56,44 @@ fun HardeningPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
 }
 
 /**
- * 006: quiet other apps and turn off animations. Each switch can still be turned off when its
- * setup is missing, so a setting is never stuck on.
+ * 006 quiet other apps and turn off animations, laid out per 008 contracts/admin-home-app-control.md
+ * "Hardening page": short titles, the current value as the summary, the explanation in the footer.
+ * Each switch can still be turned off when its setup is missing, so a setting is never stuck on.
  */
 @Composable
 private fun PerformanceGroup(ui: AdminUi, actions: AdminActions, h: Hardening, set: (Hardening) -> Unit) {
-    val setup = ui.appControl.setup
+    val app = ui.appControl
+    val setup = app.setup
+    val text = rememberAppControlText()
     val reason = if (!setup.supported) "Needs Android 11 or later." else "Needs one-time setup."
+    val warning = HomeAppControl.of(app.phase, app.status, ui.state.active, setup, h, text) as? HomeAppControl.Warning
+    val setupNeeded = setup.supported &&
+        (!setup.ready || app.status.failure?.let(AppControlText::needsSetup) == true)
     Group(
         header = "Performance",
-        footer = "Bastion uses the device's own Wireless debugging over Wi-Fi to do this, and turns it " +
-            "off again afterwards.",
+        footer = "While kiosk runs, Bastion can close other apps and stop their background work, and turn " +
+            "off animations for faster screen changes. Both are undone when kiosk stops. Bastion uses the " +
+            "device's own Wireless debugging over Wi-Fi for this and turns it off again afterwards.",
     ) {
+        if (warning != null) WarningRow(warning.text)
         SwitchRow(
-            "Quiet other apps during kiosk",
+            "Quiet other apps",
             h.quietOtherApps,
             { set(h.copy(quietOtherApps = it)) },
-            summary = "Closes other apps and stops their background work while kiosk is on. " +
-                "Undone when kiosk stops.",
+            summary = text.quietSummary(app.status, app.phase, h.quietOtherApps),
             enabled = setup.ready || h.quietOtherApps,
             disabledReason = if (setup.ready) null else reason,
         )
+        if (setupNeeded) ActionRow("Set up app control", actions::openAppControlSetup)
+        if (app.failedLabels.isNotEmpty()) InfoRow("Couldn't handle", app.failedLabels.joinToString(", "))
         SwitchRow(
-            "Turn off animations during kiosk",
+            "Turn off animations",
             h.noAnimations,
             { set(h.copy(noAnimations = it)) },
-            summary = "Faster screen changes on slow tablets.",
+            summary = if (h.noAnimations) "While kiosk runs" else null,
             enabled = setup.animationsReady || h.noAnimations,
             disabledReason = if (setup.animationsReady) null else reason,
         )
-        if (setup.supported && !setup.ready) {
-            ActionRow("Set up app control", actions::openAppControlSetup)
-        }
     }
 }
 
@@ -91,3 +102,6 @@ private fun HardeningPageDark() = PreviewTheme(true) { HardeningPage(PreviewAdmi
 
 @LightPreview @Composable
 private fun HardeningPageLight() = PreviewTheme(false) { HardeningPage(PreviewAdmin.off, PreviewAdmin.actions) {} }
+
+@LightPreview @Composable
+private fun HardeningPageFailedLight() = PreviewTheme(false) { HardeningPage(PreviewAdmin.runFailed, PreviewAdmin.actions) {} }

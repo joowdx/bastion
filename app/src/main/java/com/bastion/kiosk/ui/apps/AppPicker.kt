@@ -1,5 +1,6 @@
 package com.bastion.kiosk.ui.apps
 
+import com.bastion.kiosk.ui.components.BusyIndicator
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -58,10 +58,7 @@ fun AppPickerDialog(
     ) {
         val list = apps
         if (list == null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Loading apps…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            BusyIndicator("Loading apps…")
         } else {
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(list, key = { it.packageName }) { app ->

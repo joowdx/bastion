@@ -1,11 +1,13 @@
 <!--
 Sync Impact Report
-- Version change: 1.4.0 → 1.5.0 (MINOR: principle III loopback exception widened from
-  self-provisioning only to also cover the one-time "Set up app control" step and short
-  automated quiet/restore runs around kiosk start and stop, with conditions; 006-quiet-background-apps)
-- Modified principles: III. Local and Offline-First
-- Templates: plan/spec/tasks templates need no change
-- Earlier: 1.3.0 → 1.4.0 (principle III exception for admin-only update checks);
+- Version change: 1.5.0 → 1.6.0 (MINOR: Development Workflow gains a design-check bullet; a
+  feature that adds or changes a screen records the check in its quickstart.md;
+  008-design-consistency)
+- Modified principles: none
+- Modified sections: Development Workflow
+- Templates: plan/spec/tasks templates need no change (the check lives in quickstart.md)
+- Earlier: 1.4.0 → 1.5.0 (principle III loopback exception widened to the one-time "Set up app
+  control" step and automated quiet/restore runs); 1.3.0 → 1.4.0 (principle III exception for admin-only update checks);
   1.2.0 → 1.3.0 (principle III loopback exception for self-provisioning);
   1.0.0 → 1.2.0 (principle I accessibility exception; principle III Knox license
   exception; compile SDK 37.2); template → 1.0.0 (initial ratification)
@@ -131,6 +133,9 @@ Rationale: the feature set is still being discovered; small surfaces are easier 
 - Specs describe behavior; plans hold technology choices.
 - On-device checks that change device state (device owner, reboot) are run by a person
   following the feature's `quickstart.md`.
+- A feature that adds or changes a screen records in its `quickstart.md` a design check naming
+  each screen and the 005 Design Principles checked; a feature that changes no screen says so in
+  one line.
 
 ## Governance
 
@@ -141,4 +146,4 @@ Rationale: the feature set is still being discovered; small surfaces are easier 
   wording.
 - Reviews of each feature MUST confirm compliance with principles I, II and V.
 
-**Version**: 1.5.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-07
+**Version**: 1.6.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-07

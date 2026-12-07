@@ -4,27 +4,24 @@
 
 There is a new group, "Performance", with two `SwitchRow`s:
 
-| Row | Summary | Disabled when | Disabled reason |
-|-----|---------|---------------|-----------------|
-| Quiet other apps during kiosk | Closes other apps and stops their background work while kiosk is on. Undone when kiosk stops. | setup not ready | "Needs one-time setup." plus a **Set up app control** button |
-| Turn off animations during kiosk | Faster screen changes on slow tablets. | `WRITE_SECURE_SETTINGS` not granted | same |
+| Row | Disabled when | Disabled reason |
+|-----|---------------|-----------------|
+| Quiet other apps | setup not ready | "Needs one-time setup." plus a **Set up app control** button |
+| Turn off animations | `WRITE_SECURE_SETTINGS` not granted | same |
+
+Titles, summaries, the footer and the rows for results and failed apps are defined by 008
+contracts/admin-home-app-control.md "Hardening page", which supersedes this group's earlier wording.
 
 The category summary count goes from 9 to 11 flags (`AdminCategories.hardeningFlags`).
 
-## App control status (admin home, under the kiosk card)
+## App control status
 
-It is shown when either setting is on, or when restrictions are still owed.
-
-| State | Indicator | Text (liveRegion) |
-|-------|-----------|-------------------|
-| Running Quiet | `CircularProgressIndicator` | "Quieting apps…: <step>" |
-| Running Restore | `CircularProgressIndicator` | "Restoring apps…: <step>" |
-| Waiting for Wi-Fi | none | "Waiting for Wi-Fi to <quiet/restore> apps." |
-| Last run OK (quiet) | none | "Quieted <n> apps at <time>. <m> closed." |
-| Last run OK (restore) | none | "All apps back to normal at <time>." |
-| Owed > 0 and not running | warning row | "<n> apps still restricted. Bastion will retry when Wi-Fi connects." |
-| Failure | warning row | the plain-words text for `RunFailure` below |
-| Some apps failed | info row | "Couldn't handle: <labels>" |
+Superseded by 008 (spec FR-018). The admin home has no App control section: app control shows
+inside the status card, and results and failed apps are on Hardening › Performance, as defined in
+[008 contracts/admin-home-app-control.md](../../008-design-consistency/contracts/admin-home-app-control.md).
+The step names and failure texts below are still the ones used there. On the home, UNAUTHORISED
+and SETUP_NEEDED read "App control needs setup again.", and the **Set up app control** button is on
+Hardening.
 
 `<step>` is one of: turning on wireless debugging, connecting, reading apps, closing apps,
 restricting apps, releasing apps, turning off wireless debugging.

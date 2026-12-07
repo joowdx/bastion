@@ -1,5 +1,6 @@
 package com.bastion.kiosk.ui.setup
 
+import com.bastion.kiosk.ui.components.BusyIndicator
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -396,8 +396,7 @@ private fun Progress(label: String, note: String? = null) {
     Group {
         GroupContent {
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-                Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+                BusyIndicator(label)
                 note?.let {
                     Text(
                         it,

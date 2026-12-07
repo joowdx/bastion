@@ -1,11 +1,13 @@
 package com.bastion.kiosk.ui.components
 
+import com.bastion.kiosk.ui.theme.rememberAnimationsEnabled
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -112,11 +114,17 @@ fun DestructiveButton(
 @Composable
 private fun Label(text: String, busy: Boolean = false, busyLabel: String = text) {
     if (busy) {
-        CircularProgressIndicator(
-            color = LocalContentColor.current,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(20.dp).semantics { contentDescription = busyLabel },
-        )
+        // 008 contracts/progress-indicators.md "Busy button rules": the moving mark alone, or the
+        // still hourglass beside the label when animations are off. Spoken as busyLabel either way.
+        val animate = rememberAnimationsEnabled()
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.semantics(mergeDescendants = true) { if (animate) contentDescription = busyLabel },
+        ) {
+            BusyMark(20.dp, LocalContentColor.current)
+            if (!animate) Text(busyLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
     } else {
         Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }

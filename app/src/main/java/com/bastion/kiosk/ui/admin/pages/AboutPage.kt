@@ -1,9 +1,6 @@
 package com.bastion.kiosk.ui.admin.pages
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import com.bastion.kiosk.ui.components.BusyIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -85,14 +81,7 @@ fun AboutPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
 @Composable
 private fun RestoringApps() {
     GroupContent {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        ) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text("Restoring apps…", style = MaterialTheme.typography.bodyLarge)
-        }
+        BusyIndicator("Restoring apps…", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 

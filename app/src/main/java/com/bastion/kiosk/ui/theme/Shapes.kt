@@ -1,11 +1,9 @@
 package com.bastion.kiosk.ui.theme
 
-import android.animation.ValueAnimator
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 
 /** data-model.md DesignTokens.Shapes. */
@@ -45,10 +43,6 @@ object Motion {
     const val SHORT = 150
     const val MEDIUM = 250
 }
-
-/** Whether the system's remove-animations setting is off. */
-@Composable
-fun rememberAnimationsEnabled(): Boolean = remember { ValueAnimator.areAnimatorsEnabled() }
 
 /** [ms] when animations are on, 0 when they're off. */
 @Composable

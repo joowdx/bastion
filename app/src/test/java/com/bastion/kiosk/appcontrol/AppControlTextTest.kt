@@ -57,11 +57,31 @@ class AppControlTextTest {
         expected.forEach { (s, t) -> assertEquals(t, AppControlText.step(s)) }
     }
 
-    @Test fun runningLines() {
-        assertEquals("Quieting apps…: closing apps", text.phase(RunPhase.Running(RunKind.QUIET, RunStep.CLOSING)))
-        assertEquals("Restoring apps…: releasing apps", text.phase(RunPhase.Running(RunKind.RESTORE, RunStep.RELEASING)))
-        assertEquals("Waiting for Wi-Fi to quiet apps.", text.phase(RunPhase.Waiting(RunKind.QUIET)))
-        assertEquals("Waiting for Wi-Fi to restore apps.", text.phase(RunPhase.Waiting(RunKind.RESTORE)))
+    /** 008 contracts/admin-home-app-control.md "Admin home: status card". */
+    @Test fun progressAndWaitingLines() {
+        assertEquals("Quieting apps · step 4 of 7", text.progressTitle(RunProgress.of(RunKind.QUIET, RunStep.CLOSING)))
+        assertEquals("Restoring apps · step 3 of 4", text.progressTitle(RunProgress.of(RunKind.RESTORE, RunStep.RELEASING)))
+        assertEquals("Quieting apps", text.progressTitle(RunProgress.of(RunKind.QUIET, RunStep.PAIRING)))
+        assertEquals("Restoring apps", text.progressTitle(RunProgress.of(RunKind.RESTORE, RunStep.CHECKING_ACCESS)))
+        assertEquals("Closing apps", AppControlText.stepLine(RunStep.CLOSING))
+        assertEquals("Waiting for Wi-Fi to quiet apps.", text.waiting(RunKind.QUIET))
+        assertEquals("Waiting for Wi-Fi to restore apps.", text.waiting(RunKind.RESTORE))
+    }
+
+    @Test fun setupAgainLine() {
+        assertEquals("App control needs setup again.", text.setupAgain())
+    }
+
+    /** 008 contracts/admin-home-app-control.md "Hardening page": the Quiet other apps summary. */
+    @Test fun quietSummaries() {
+        val done = StoredStatus(RunKind.QUIET, 5L, closed = 27, restricted = 292, owed = 292)
+        assertEquals("Running…", text.quietSummary(done, RunPhase.Running(RunKind.QUIET, RunStep.CLOSING), on = true))
+        assertEquals("Quieted 292 apps at 10:42. 27 closed.", text.quietSummary(done, RunPhase.Idle, on = true))
+        assertEquals("Quieted 292 apps at 10:42. 27 closed.", text.quietSummary(done, RunPhase.Idle, on = false))
+        assertEquals("All apps back to normal at 10:42.", text.quietSummary(StoredStatus(RunKind.RESTORE, 5L), RunPhase.Idle, on = true))
+        assertEquals("While kiosk runs", text.quietSummary(StoredStatus(), RunPhase.Idle, on = true))
+        assertEquals(null, text.quietSummary(StoredStatus(), RunPhase.Idle, on = false))
+        assertEquals("While kiosk runs", text.quietSummary(StoredStatus(RunKind.QUIET, failure = RunFailure.TIMEOUT), RunPhase.Idle, on = true))
     }
 
     @Test fun lastRunLines() {
@@ -75,6 +95,5 @@ class AppControlTextTest {
 
     @Test fun owedAndFailedAppLines() {
         assertEquals("4 apps still restricted. Bastion will retry when Wi-Fi connects.", text.owed(4))
-        assertEquals("Couldn't handle: Chat, News", text.failedApps(listOf("Chat", "News")))
     }
 }

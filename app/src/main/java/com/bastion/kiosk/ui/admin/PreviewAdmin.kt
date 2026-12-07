@@ -36,11 +36,14 @@ internal object PreviewAdmin {
     val starting = off.copy(switching = KioskSwitch.STARTING)
     val stopping = off.copy(switching = KioskSwitch.STOPPING)
 
-    /** App control states (006 contracts/admin-ui.md "App control status"). */
+    /** App control states (008 contracts/admin-home-app-control.md). */
     private val readySetup = AppControlSetup(canWriteSecureSettings = true, hasKey = true, needsRepair = false)
     private val quietOn = on.copy(config = on.config.copy(hardening = on.config.hardening.copy(quietOtherApps = true)))
     val quieting = quietOn.copy(
         appControl = AppControlUi(readySetup, RunPhase.Running(RunKind.QUIET, RunStep.CLOSING)),
+    )
+    val waiting = off.copy(
+        appControl = AppControlUi(readySetup, RunPhase.Waiting(RunKind.RESTORE), StoredStatus(RunKind.QUIET, owed = 12)),
     )
     val quietDone = quietOn.copy(
         appControl = AppControlUi(

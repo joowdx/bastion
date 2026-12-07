@@ -1,13 +1,11 @@
 package com.bastion.kiosk.ui.admin.pages
 
-import androidx.compose.foundation.layout.Arrangement
+import com.bastion.kiosk.ui.components.StepProgress
+import com.bastion.kiosk.ui.components.BusyIndicator
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -70,12 +67,7 @@ fun UpdatesPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
                 GroupContent { InstallArea(update, enabled = !busy, onInstall = { confirmInstall = true }) }
             }
             if (update.checking) {
-                GroupContent {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("Checking…", style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
+                GroupContent { BusyIndicator("Checking…") }
             } else {
                 ActionRow("Check for updates", actions::checkUpdates, enabled = !busy, summary = update.checkResult)
             }
@@ -107,12 +99,12 @@ private fun InstallArea(update: UpdateUi, enabled: Boolean, onInstall: () -> Uni
         return
     }
     Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-        Text(progress, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
         val percent = update.progressPercent
         if (percent != null) {
-            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            Text(progress, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+            StepProgress(percent / 100f, Modifier.padding(top = 8.dp))
         } else {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            BusyIndicator(progress)
         }
     }
 }

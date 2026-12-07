@@ -1,5 +1,6 @@
 package com.bastion.kiosk.ui.admin
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,11 +16,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.bastion.kiosk.appcontrol.AppControlText
+import com.bastion.kiosk.appcontrol.RunProgress
 import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.policy.KioskSwitch
 import com.bastion.kiosk.policy.StartProblem
 import com.bastion.kiosk.ui.apps.AppLabels
 import com.bastion.kiosk.ui.components.BastionScaffold
+import com.bastion.kiosk.ui.components.BusyIndicator
 import com.bastion.kiosk.ui.components.DarkPreviews
 import com.bastion.kiosk.ui.components.LightPreview
 import com.bastion.kiosk.ui.components.PreviewTheme
@@ -29,11 +33,13 @@ import com.bastion.kiosk.ui.components.GroupContent
 import com.bastion.kiosk.ui.components.NavRow
 import com.bastion.kiosk.ui.components.PrimaryButton
 import com.bastion.kiosk.ui.components.RookMark
+import com.bastion.kiosk.ui.components.StepProgress
 import com.bastion.kiosk.ui.components.TonalButton
 import com.bastion.kiosk.ui.components.WarningRow
 import com.bastion.kiosk.ui.setup.NotDeviceOwnerCard
 import com.bastion.kiosk.ui.setup.SetupChecklist
 import com.bastion.kiosk.update.AppVersion
+import java.util.Date
 
 /** Labels for [packages], ready on the first frame so a package name never shows first. */
 @Composable
@@ -86,7 +92,7 @@ fun AdminHome(
                     TonalButton("Back to kiosk", actions::backToKiosk, Modifier.weight(1f), enabled = !stopping)
                     DestructiveButton(
                         "Stop kiosk", actions::stop, Modifier.weight(1f),
-                        busy = stopping, busyLabel = "Stopping kiosk",
+                        busy = stopping, busyLabel = "Stopping…",
                     )
                 }
             })
@@ -94,7 +100,7 @@ fun AdminHome(
                 PrimaryButton(
                     "Start kiosk", actions::start, Modifier.fillMaxWidth(),
                     enabled = problems.isEmpty(),
-                    busy = ui.switching == KioskSwitch.STARTING, busyLabel = "Starting kiosk",
+                    busy = ui.switching == KioskSwitch.STARTING, busyLabel = "Starting…",
                 )
             })
             else -> null
@@ -103,6 +109,9 @@ fun AdminHome(
         if (!ui.deviceOwner) {
             NotDeviceOwnerCard(onSelfProvision = actions::openSelfProvision)
         } else {
+            val appText = rememberAppControlText()
+            val app = ui.appControl
+            val appControl = HomeAppControl.of(app.phase, app.status, active, app.setup, ui.config.hardening, appText)
             Group {
                 GroupContent {
                     Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
@@ -117,14 +126,26 @@ fun AdminHome(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp),
                         )
+                        when (appControl) {
+                            is HomeAppControl.Running -> AppControlProgress(appText, appControl.progress)
+                            is HomeAppControl.Waiting -> Text(
+                                appText.waiting(appControl.kind),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 12.dp),
+                            )
+                            else -> Unit
+                        }
                     }
                 }
                 // The checklist below covers the PIN and the combo; the card names the missing apps.
                 if (StartProblem.NO_APPS in problems) {
                     WarningRow(StartProblem.NO_APPS.message(), onClick = { onOpen(AdminCategory.KIOSK) })
                 }
+                if (appControl is HomeAppControl.Warning) {
+                    WarningRow(appControl.text, onClick = { onOpen(appControl.opens) })
+                }
             }
-            if (ui.showAppControl()) AppControlStatus(ui, actions, active)
             val comboNeeded = ui.config.mode == KioskMode.SINGLE_APP
             if (!ui.hasPin || (comboNeeded && !ui.comboOn)) {
                 SetupChecklist(
@@ -150,6 +171,39 @@ fun AdminHome(
                 )
             }
         }
+    }
+}
+
+/** Plain words for app control, with times in the device's format. */
+@Composable
+fun rememberAppControlText(): AppControlText {
+    val context = LocalContext.current
+    return remember(context) {
+        val format = DateFormat.getTimeFormat(context)
+        AppControlText(time = { format.format(Date(it)) })
+    }
+}
+
+/**
+ * A run in progress inside the status card: "Quieting apps · step n of 7", the step, and a still
+ * bar (008 FR-002, FR-007). A step outside the fixed list has no position, so it shows busy.
+ */
+@Composable
+private fun AppControlProgress(text: AppControlText, progress: RunProgress) {
+    Column(Modifier.padding(top = 12.dp)) {
+        val fraction = progress.fraction
+        if (fraction != null) {
+            Text(text.progressTitle(progress), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        } else {
+            BusyIndicator(text.progressTitle(progress))
+        }
+        Text(
+            AppControlText.stepLine(progress.step),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        if (fraction != null) StepProgress(fraction, Modifier.padding(top = 8.dp))
     }
 }
 
@@ -194,3 +248,6 @@ private fun AdminHomeStillOwedLight() = PreviewTheme(false) { AdminHome(PreviewA
 
 @DarkPreviews @Composable
 private fun AdminHomeRunFailedDark() = PreviewTheme(true) { AdminHome(PreviewAdmin.runFailed, PreviewAdmin.actions, null) {} }
+
+@LightPreview @Composable
+private fun AdminHomeWaitingLight() = PreviewTheme(false) { AdminHome(PreviewAdmin.waiting, PreviewAdmin.actions, null) {} }

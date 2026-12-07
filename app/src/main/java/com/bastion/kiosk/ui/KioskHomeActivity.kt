@@ -1,5 +1,6 @@
 package com.bastion.kiosk.ui
 
+import com.bastion.kiosk.ui.components.BusyIndicator
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.admin.DevicePolicyManager
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -251,7 +249,7 @@ class KioskHomeActivity : ComponentActivity() {
     }
 }
 
-/** Shown while the boot decision runs: the brand mark over an accent progress bar (FR-024). */
+/** Shown while the boot decision runs: the brand mark over a busy mark (FR-024; 008 FR-008). */
 @Composable
 private fun StartingScreen(onAdmin: () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -260,7 +258,7 @@ private fun StartingScreen(onAdmin: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             RookMark(size = 72.dp, contentDescription = "Bastion is starting")
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 24.dp))
+            BusyIndicator("Starting…", Modifier.padding(top = 24.dp))
         }
         CornerTaps(Modifier.align(Alignment.TopStart), onTriggered = onAdmin)
     }
@@ -284,7 +282,7 @@ private fun AppGridContent(apps: List<LaunchableApp>?, onLaunch: (String) -> Uni
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val list = apps
         if (list == null) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), strokeWidth = 3.dp)
+            BusyIndicator("Loading apps…", Modifier.align(Alignment.Center), size = 32.dp)
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(128.dp),
