@@ -41,3 +41,15 @@ adb shell settings get global animator_duration_scale
 8. **Animations off (US1-3, US3-4, SC-002)**: with the remove-animations setting on, repeat 1, 5
    and 7. Every change is instant.
 9. **TalkBack (FR-013)**: open a category. The page title is announced once.
+
+## Results (2026-12-08, SM-X133, Android SDK 37, v0.11.0, animator scale 0.5, portrait one pane)
+
+- 1 Forward and back: pass (checked with the back key; a screen recording shows
+  the page sliding in from the right over the home and out again).
+- 4 Predictive back: pass. The page follows the finger with the home behind; a cancelled swipe
+  settles back on the page; a completed swipe slides off with no jump and lands on the home.
+- 2, 3, 6, 9 not checked: need fast manual taps, rotation or TalkBack.
+- 5 Two panes: pass (landscape, owner rotated). Display, Startup and About in turn: the page
+  area fades out then in, the list stays still and only its highlight moves.
+- 7, 8 not checked: need running setup or changing the animation setting, which the checker
+  doesn't do on the owner's device.

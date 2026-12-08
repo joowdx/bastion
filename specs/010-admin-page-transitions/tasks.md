@@ -54,7 +54,7 @@ with quickstart.md on a device.
 ## Phase 6: Polish
 
 - [X] T012 Run `./gradlew assembleDebug testDebugUnitTest lint`; fix any warnings introduced (exit code 0)
-- [ ] T013 Device check on the owner's tablet per quickstart.md, read-only adb (record results in quickstart.md)
+- [X] T013 Device check on the owner's tablet per quickstart.md, read-only adb (record results in quickstart.md)
 
 ## Dependencies
 
