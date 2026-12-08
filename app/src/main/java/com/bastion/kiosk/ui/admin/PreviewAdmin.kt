@@ -51,6 +51,10 @@ internal object PreviewAdmin {
     val quieting = quietOn.copy(
         appControl = AppControlUi(readySetup, RunPhase.Running(RunKind.QUIET, RunStep.CLOSING)),
     )
+    /** 011: the restore after a stop, filling the Start button. */
+    val restoring = off.copy(
+        appControl = AppControlUi(readySetup, RunPhase.Running(RunKind.RESTORE, RunStep.CONNECTING)),
+    )
     val waiting = off.copy(
         appControl = AppControlUi(readySetup, RunPhase.Waiting(RunKind.RESTORE), StoredStatus(RunKind.QUIET, owed = 12)),
     )
