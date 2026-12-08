@@ -14,6 +14,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import com.bastion.kiosk.ui.theme.Space
+import com.bastion.kiosk.ui.theme.rememberAnimationsEnabled
+import com.bastion.kiosk.ui.theme.pageTransform
+import com.bastion.kiosk.ui.theme.blockWhileLeaving
+import com.bastion.kiosk.ui.theme.PageMotions
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -272,19 +279,33 @@ fun SetupScreen(
         },
         bottomBar = { BottomActions(step, failure, checks.wifi, on) },
     ) {
-        when (step) {
-            SetupStep.Prepare -> Prepare(checks, on, appControl)
-            SetupStep.Pair -> Pairing(on)
-            SetupStep.Connect -> Progress("Connecting to this device…")
-            SetupStep.Check -> Progress("Checking the device…")
-            SetupStep.Provision -> Progress("Becoming device owner…")
-            SetupStep.Grant -> Progress(
-                "Allowing app control…",
-                "Bastion turns off the 7-day debugging authorisation timeout so it doesn't need setting up again.",
-            )
-            SetupStep.Done -> Done(appControl)
-            SetupStep.Failed -> failedText?.let { Failed(it, on) }
-            SetupStep.Cancelled -> Unit
+        // 010 research R8: only the body moves; the bar and buttons change in place.
+        val animationsOn = rememberAnimationsEnabled()
+        val direction = LocalLayoutDirection.current
+        AnimatedContent(
+            targetState = step,
+            transitionSpec = { pageTransform(PageMotions.setup(initialState, targetState, animationsOn), direction) },
+            label = "setup step",
+        ) { shownStep ->
+            Column(
+                Modifier.fillMaxWidth().blockWhileLeaving(this),
+                verticalArrangement = Arrangement.spacedBy(Space.groupGap),
+            ) {
+                when (shownStep) {
+                    SetupStep.Prepare -> Prepare(checks, on, appControl)
+                    SetupStep.Pair -> Pairing(on)
+                    SetupStep.Connect -> Progress("Connecting to this device…")
+                    SetupStep.Check -> Progress("Checking the device…")
+                    SetupStep.Provision -> Progress("Becoming device owner…")
+                    SetupStep.Grant -> Progress(
+                        "Allowing app control…",
+                        "Bastion turns off the 7-day debugging authorisation timeout so it doesn't need setting up again.",
+                    )
+                    SetupStep.Done -> Done(appControl)
+                    SetupStep.Failed -> failedText?.let { Failed(it, on) }
+                    SetupStep.Cancelled -> Unit
+                }
+            }
         }
     }
 }

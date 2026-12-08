@@ -76,6 +76,8 @@
         <!-- Admin entry from the normal launcher. -->
         <activity
             android:name=".ui.AdminActivity"
+            android:enableOnBackInvokedCallback="true"
+            tools:targetApi="33"
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity="com.bastion.kiosk.admin">

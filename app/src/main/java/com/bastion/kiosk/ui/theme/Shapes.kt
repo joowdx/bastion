@@ -1,5 +1,7 @@
 package com.bastion.kiosk.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
@@ -42,6 +44,9 @@ object Space {
 object Motion {
     const val SHORT = 150
     const val MEDIUM = 250
+    /** 010 page transitions (research R3). */
+    const val PAGE = 300
+    val EMPHASIZED: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 }
 
 /** [ms] when animations are on, 0 when they're off. */
