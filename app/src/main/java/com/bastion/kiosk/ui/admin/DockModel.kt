@@ -86,11 +86,8 @@ data class DockModel(
                     backShown = true, main = DockMain.STOP, label = "Stop kiosk",
                     mainEnabled = true, mainDisabledLook = false,
                 )
-                // Start stays available during a run and never waits for it (FR-011).
-                progress != null -> base.copy(
-                    fill = progress.fraction?.let { DockFill.Steps(it) } ?: DockFill.Sweep,
-                    progressDescription = runLine,
-                )
+                // Start stays available during a run and never waits for it (FR-011). The run shows
+                // only in the line above; a fill behind "Start kiosk" read as a frozen animation.
                 else -> base
             }
         }

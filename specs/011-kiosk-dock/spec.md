@@ -240,3 +240,5 @@ step through the recording frame by frame, then repeat with animations off.
 The admin home keeps its pre-011 title section: "Bastion" with "Kiosk on/off", and the status card
 with "Kiosk is running/off", the mode summary and the kiosk-hours lines. No progress shows there.
 The dock at the bottom holds every start/stop and app-control progress line and the buttons.
+After a stop, the app restore shows only as the line above the buttons; "Start kiosk" has no fill
+(a still partial fill read as a frozen animation). FR-009's fill is withdrawn.

@@ -71,22 +71,22 @@ class DockModelTest {
         assertEquals("Kiosk running · Single app · Home Assistant", m.state)
     }
 
-    @Test fun restoreAfterStopFillsStartBySteps() {
+    @Test fun restoreAfterStopLeavesStartPlain() {
         val m = of(phase = RunPhase.Running(RunKind.RESTORE, RunStep.CONNECTING))
         assertEquals(DockMain.START, m.main)
         assertEquals("Start kiosk", m.label)
-        assertEquals(DockFill.Steps(2 / 4f), m.fill)
+        assertEquals(DockFill.None, m.fill)
         assertEquals("Restoring apps · step 2 of 4", m.runLine)
-        assertEquals(m.runLine, m.progressDescription)
+        assertEquals(null, m.progressDescription)
     }
 
     @Test fun startStaysAvailableDuringARestore() {
         assertTrue(of(phase = RunPhase.Running(RunKind.RESTORE, RunStep.RELEASING)).mainEnabled)
     }
 
-    @Test fun setupRunSweeps() {
+    @Test fun setupRunShowsOnlyInTheLine() {
         val m = of(phase = RunPhase.Running(RunKind.SETUP, RunStep.PAIRING))
-        assertEquals(DockFill.Sweep, m.fill)
+        assertEquals(DockFill.None, m.fill)
         assertEquals("Setting up app control", m.runLine)
     }
 
