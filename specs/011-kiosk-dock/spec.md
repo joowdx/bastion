@@ -237,7 +237,6 @@ step through the recording frame by frame, then repeat with animations off.
 
 ## Revision (2026-12-09)
 
-The user asked only for start/stop progress in the buttons. The admin home keeps its pre-011 header
-("Bastion" with "Kiosk on/off") and status card (state, summary, kiosk hours, app-control progress);
-the dock is just "Back to kiosk" and the progress button. FR-001–FR-004 and FR-010/FR-012 about the
-dock's state lines are withdrawn.
+The state and mode ("Kiosk running · Single app · …") sit under the "Bastion" title, as the header
+status. The dock keeps every progress line (kiosk hours, app-control progress or waiting) and the
+buttons; it no longer repeats the state line. There is no status card.
