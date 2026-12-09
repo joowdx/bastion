@@ -39,37 +39,14 @@ import kotlin.math.roundToInt
 
 private val ButtonGap = 12.dp
 
-/** The kiosk-hours lines (009 FR-019, FR-020), now shown in the dock. */
-data class HoursLines(val next: String?, val skipped: String?)
-
 /**
- * The next scheduled change or the hold, and a skipped scheduled start, while kiosk hours are
- * on. The clock is re-read every 30 s so "today" and "tomorrow" stay right.
- */
-@Composable
-fun rememberHoursLines(ui: AdminUi, is24Hour: Boolean): HoursLines {
-    if (!ui.config.kioskHours.enabled) return HoursLines(null, null)
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(30_000)
-            value = System.currentTimeMillis()
-        }
-    }
-    val status = HoursText.status(
-        ui.config.kioskHours, ui.hours.state, Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()), is24Hour,
-    )
-    return HoursLines(status.next, status.skipped)
-}
-
-/**
- * The admin home's kiosk dock (011 contracts/kiosk-dock.md): the hours and progress lines above "Back to
+ * The admin home's kiosk dock (011 contracts/kiosk-dock.md): the progress line above "Back to
  * kiosk" and the main button. Both buttons stay in the layout and share the row by an animated
  * fraction (research R1), so every change morphs in place.
  */
 @Composable
 fun KioskDock(
     model: DockModel,
-    hours: HoursLines,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onBack: () -> Unit,
@@ -84,11 +61,9 @@ fun KioskDock(
                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         ) {
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
-            DockLine(hours.next, muted)
-            DockLine(hours.skipped, MaterialTheme.colorScheme.error)
             DockLine(model.runLine, muted)
         }
-        val anyLine = hours.next != null || hours.skipped != null || model.runLine != null
+        val anyLine = model.runLine != null
         val gap by animateDpAsState(if (anyLine) 12.dp else 0.dp, tween(sizeMs), label = "gap")
         DockButtons(model, onStart, onStop, onBack, Modifier.padding(top = gap))
     }

@@ -237,6 +237,6 @@ step through the recording frame by frame, then repeat with animations off.
 
 ## Revision (2026-12-09)
 
-The state and mode ("Kiosk running · Single app · …") sit under the "Bastion" title, as the header
-status. The dock keeps every progress line (kiosk hours, app-control progress or waiting) and the
-buttons; it no longer repeats the state line. There is no status card.
+The admin home keeps its pre-011 title section: "Bastion" with "Kiosk on/off", and the status card
+with "Kiosk is running/off", the mode summary and the kiosk-hours lines. No progress shows there.
+The dock at the bottom holds every start/stop and app-control progress line and the buttons.
