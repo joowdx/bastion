@@ -99,7 +99,7 @@ class KioskPlanner(
     private fun managedRestrictions(config: KioskConfig): Set<String> = buildSet {
         val h = config.hardening
         if (h.blockFactoryReset) add(Restriction.FACTORY_RESET)
-        if (h.lockVolume) add(Restriction.ADJUST_VOLUME)
+        // Lock volume is VolumeLock: DISALLOW_ADJUST_VOLUME mutes the device, so it stays cleared.
         if (h.blockUsbTransfer) add(Restriction.USB_FILE_TRANSFER)
         if (h.blockAppInstalls) {
             add(Restriction.INSTALL_APPS)

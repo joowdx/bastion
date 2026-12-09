@@ -234,3 +234,10 @@ step through the recording frame by frame, then repeat with animations off.
 - Kiosk hours text (009) moves into the dock without changing its wording or refresh rate.
 - The two-pane split (400dp home pane) and the 010 page transitions are unchanged.
 - "Back to kiosk" leaves admin the way it does today, with no fill.
+
+## Revision (2026-12-09)
+
+The user asked only for start/stop progress in the buttons. The admin home keeps its pre-011 header
+("Bastion" with "Kiosk on/off") and status card (state, summary, kiosk hours, app-control progress);
+the dock is just "Back to kiosk" and the progress button. FR-001–FR-004 and FR-010/FR-012 about the
+dock's state lines are withdrawn.

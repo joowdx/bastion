@@ -9,9 +9,8 @@ import com.bastion.kiosk.appcontrol.StoredStatus
 import com.bastion.kiosk.config.Hardening
 
 /**
- * App control's state on the admin home (008 data-model.md HomeAppControl variants and priority;
- * contracts/admin-home-app-control.md). Since 011 only a Warning shows here, as a row above
- * Settings; run progress and waiting show in the kiosk dock. Only one variant applies at a time:
+ * What the admin home's status card shows for app control (008 data-model.md HomeAppControl
+ * variants and priority; contracts/admin-home-app-control.md). Only one variant shows at a time:
  * Running, then Waiting, then Warning, then None.
  */
 sealed interface HomeAppControl {

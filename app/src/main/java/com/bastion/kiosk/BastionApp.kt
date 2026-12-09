@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.bastion.kiosk.policy.VolumeLock
 
 /** Manual wiring; no DI framework (constitution VI). */
 class BastionApp : Application() {
@@ -71,6 +72,18 @@ class BastionApp : Application() {
         AppearanceSync.start(this)
         startAppControl()
         startKioskHours()
+        startVolumeLock()
+    }
+
+    private val volumeLock by lazy { VolumeLock(this) }
+
+    /** Lock volume holds the levels while kiosk runs, without muting (see [VolumeLock]). */
+    private fun startVolumeLock() {
+        scope.launch {
+            combine(store.state, store.config) { state, config -> state.active && config.hardening.lockVolume }
+                .distinctUntilChanged()
+                .collect { volumeLock.hold(it) }
+        }
     }
 
     /**

@@ -73,10 +73,16 @@ class KioskPlannerTest {
             blockWifiBluetoothChanges = true,
         )
         val plan = planner.plan(single.copy(hardening = all), active = true)
-        assertEquals(KioskPlanner.ALL_MANAGED, plan.restrictionsOn)
-        assertTrue(plan.restrictionsOff.isEmpty())
+        assertEquals(KioskPlanner.ALL_MANAGED - Restriction.ADJUST_VOLUME, plan.restrictionsOn)
+        assertEquals(setOf(Restriction.ADJUST_VOLUME), plan.restrictionsOff)
         assertTrue(plan.cameraDisabled)
         assertTrue(plan.stayOnWhilePluggedIn)
+    }
+
+    @Test fun `lock volume never sets the muting restriction`() {
+        val plan = planner.plan(single.copy(hardening = Hardening(lockVolume = true)), active = true)
+        assertFalse(Restriction.ADJUST_VOLUME in plan.restrictionsOn)
+        assertTrue(Restriction.ADJUST_VOLUME in plan.restrictionsOff)
     }
 
     @Test fun `hardening off sets nothing and clears everything`() {
