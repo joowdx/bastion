@@ -32,14 +32,15 @@ the signer check with `WrongSigner`.
 
 **Manual check**: tap → `mayManualCheck` → check → show the result text.
 
-**PIN confirmation (Install and Remove)**
+**PIN confirmation (Install, Remove, Change PIN, Export, and an import that replaces the PIN)**
 
-The admin screen only asks for the PIN while kiosk is on, and both actions run only with kiosk
-off. So each action's confirmation dialog has its own PIN field (FR-009d, FR-015).
+The admin screen only asks for the PIN while kiosk is on, and all of these work with kiosk off.
+So each action's confirmation dialog has its own PIN field (FR-009d, FR-015).
 - The dialog shows the PIN field only when a PIN is set. If no PIN is set yet, it asks for a
   plain confirmation, because the admin screen is already open to whoever holds the device.
 - It checks the PIN the way `PinActivity` does, through `PinGate.attempt`, with the same
-  stored attempt counter, so wrong guesses count toward the same lockout.
+  stored attempt counter, so wrong guesses count toward the same lockout. If the counter can't be
+  saved, the right PIN still works and wrong guesses are counted in memory.
 - A wrong PIN shows the remaining tries, and a lockout shows until when. The action runs only on
   `PinGate.Result.Ok`.
 

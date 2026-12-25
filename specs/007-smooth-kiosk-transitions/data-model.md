@@ -18,7 +18,7 @@ Transitions:
 IDLE --start(), no problems--> STARTING --done or failed--> IDLE
 IDLE --start(), problems-----> STARTING -> IDLE (returns the problems, as today)
 IDLE --stop()----------------> STOPPING --done or failed--> IDLE
-STARTING|STOPPING --start()/stop()--> unchanged (call returns at once, no effect)
+STARTING|STOPPING --start()/stop()--> unchanged (call returns at once, no effect: start() null, stop() false)
 ```
 
 Rules:

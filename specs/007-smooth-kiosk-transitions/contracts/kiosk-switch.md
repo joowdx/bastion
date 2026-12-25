@@ -9,29 +9,32 @@ not a DPM call, so the screen passes it in as an action.
 ```kotlin
 val switching: StateFlow<KioskSwitch>              // data-model.md
 
-suspend fun start(): List<StartProblem>?          // null = busy; empty = kiosk now on
-suspend fun stop(leaveLockTask: (suspend () -> Unit)? = null)
+suspend fun start(): List<StartProblem>?          // null = nothing done (busy or not saved); empty = kiosk now on
+suspend fun stop(leaveLockTask: (suspend () -> Unit)? = null): Boolean   // false = busy, nothing done
 ```
 
 ## start()
 
 1. If `switching` isn't `IDLE`: return `null` at once and do nothing. The caller is already
-   showing progress. The return type is `List<StartProblem>?`, where `null` means busy.
+   showing progress. `null` also means the new state couldn't be saved (step 3.1). Then
+   `switching` is `IDLE` again, and the caller says that kiosk didn't start.
 2. `switching = STARTING`. Check problems as today. If there are any: return them, and go back to
    `IDLE`.
 3. On a background dispatcher, under the existing mutex:
-   1. `store.setActive(true)`.
+   1. `store.setActive(true)`. If that can't be saved: return `null` with no policy changed.
    2. Apply the kiosk-on plan in today's `PlanApplier` order (allowlist first), then Knox.
-4. `KioskHomeActivity.open(context)`.
+4. On the main thread: `AdminSession.lock()`, then `KioskHomeActivity.open(context)`. An unlock from
+   before kiosk never carries into it, whatever started kiosk (001 FR-017).
 5. `switching = IDLE`, in a `finally` block. Return `emptyList()`.
 
 The caller finishes the admin screen only after `start()` returns empty (as today).
 
 ## stop(leaveLockTask)
 
-1. If `switching` isn't `IDLE`: return at once.
+1. If `switching` isn't `IDLE`: return `false` at once. Otherwise it returns `true` when done.
 2. `switching = STOPPING`. Under the mutex:
-   1. `store.setActive(false)` first, so 006's scheduling collector and HOME see kiosk off.
+   1. `store.setActive(false)` first, so 006's scheduling collector and HOME see kiosk off. If that
+      can't be saved, kiosk is off in memory and the stop goes on (constitution II).
    2. `StopSequence.steps(lockTaskActive, hasLeaveAction = leaveLockTask != null)` gives the steps.
    3. Run each step in order:
       - `CUT_KIOSK_APPS`: `policy.setLockTaskPackages(listOf(self))`. Runs on a background
@@ -51,12 +54,13 @@ lock task, as today. The admin screen may then close, but it is never left half-
 |--------|--------------|
 | Session admin (`SessionAdminActivity`), Stop kiosk | `{ (SessionAdminActivity.onScreen() ?: error(...)).stopLockTask() }`, resolved when the step runs |
 | Launcher admin entry (`AdminActivity`), Stop kiosk | none; it isn't in the kiosk home's task, so it isn't the root locked task |
+| Scheduled stop (009 kiosk hours) | the same as Stop kiosk while the session admin is on screen; otherwise none |
 | Boot decision (`handleBootIfNeeded`) | none; lock task isn't active after boot |
 | `removeDeviceOwner()` | none; refused while kiosk is on |
 | Recovery broadcast (`RecoveryReceiver`) | none; out of scope (spec Assumptions) |
 
 Rules:
-- Only the session admin passes a leave action, because only it is guaranteed to be in the
+- A leave action is passed only while the session admin is on screen, because only it is guaranteed to be in the
   single locked Bastion task (research R3).
 - The leave action looks up the activity on screen when `LEAVE_LOCK_TASK` runs. It never
   captures an activity instance: a rotation during the stop would destroy that instance, the

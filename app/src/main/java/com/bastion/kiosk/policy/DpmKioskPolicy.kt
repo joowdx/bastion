@@ -13,6 +13,13 @@ import android.util.Log
 import com.bastion.kiosk.admin.BastionAdminReceiver
 import com.bastion.kiosk.ui.KioskHomeActivity
 
+/**
+ * The [permissions] whose grant state isn't [wanted] yet. Setting each one is a slow call, and most
+ * plans change none. One that can't be read (null) is set anyway.
+ */
+internal fun permissionsToSet(permissions: List<String>, wanted: Int, current: (String) -> Int?): List<String> =
+    permissions.filter { current(it) != wanted }
+
 /** [KioskPolicy] backed by DevicePolicyManager (research R2, R3, R7). */
 class DpmKioskPolicy(private val context: Context) : KioskPolicy {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
@@ -80,7 +87,10 @@ class DpmKioskPolicy(private val context: Context) : KioskPolicy {
         } else {
             DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
         }
-        runtimePermissions(pkg).forEach { permission ->
+        val current = { permission: String ->
+            runCatching { dpm.getPermissionGrantState(admin, pkg, permission) }.getOrNull()
+        }
+        permissionsToSet(runtimePermissions(pkg), state, current).forEach { permission ->
             // Some permissions (hard-restricted SMS and call log ones) can't be granted; skip them.
             guard("permission $pkg $permission") {
                 if (!dpm.setPermissionGrantState(admin, pkg, permission, state)) {

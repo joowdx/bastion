@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import com.bastion.kiosk.BastionApp
 import com.bastion.kiosk.config.Appearance
+import com.bastion.kiosk.config.untilReadable
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -24,7 +25,7 @@ object AppearanceSync {
         app.scope.launch {
             // The store's own flow, not BastionApp.appearance: that starts at SYSTEM before the
             // saved value loads, which would flip the night mode once at every start.
-            app.store.config.map { it.appearance }.distinctUntilChanged().collect { apply(app, it) }
+            app.store.config.untilReadable("Bastion.Appearance").map { it.appearance }.distinctUntilChanged().collect { apply(app, it) }
         }
     }
 

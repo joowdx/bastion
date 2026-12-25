@@ -174,7 +174,8 @@ else changes.
   brings its own screen forward so the admin can exit.
 - The volume lock is on: the exit key combo still works, because keys are read before the
   volume change is refused.
-- Every app in the multi-app list is removed: same locked fallback screen.
+- Every app in the multi-app list is removed: same locked fallback screen, with Try again
+  loading the list again.
 - The admin forgets the PIN: recovery over a USB debugging connection (documented in the
   quickstart) clears kiosk mode and the PIN without wiping the device.
 - Bastion stops being device owner (removed with an adb command): kiosk mode ends, Bastion shows
@@ -209,13 +210,15 @@ else changes.
   apps.
 - **FR-008**: Admins MUST be able to open the PIN prompt by holding Volume Up and Volume Down
   together for 3 seconds, whichever app is on screen. On Bastion's own kiosk home and fallback
-  screens, 5 taps within 3 seconds in the top-left corner MUST also open it.
+  screens, 5 taps within 3 seconds in the top-left corner MUST also open it. The corner is the
+  physical top left, also in right-to-left languages.
 - **FR-008a**: Bastion MUST NOT let single-app kiosk mode start until the key-combo service is
   enabled, and MUST guide the admin to enable it once during setup.
 - **FR-008b**: If the key-combo service stops running during kiosk mode, Bastion MUST bring its
   own fallback screen forward so the corner gesture is reachable.
 - **FR-009**: After 5 wrong PIN entries in a row, Bastion MUST block PIN entry for 30 seconds,
-  doubling with each further failed round, up to 15 minutes.
+  doubling with each further failed round, up to 15 minutes. If the count can't be saved (a full
+  disk), a correct PIN MUST still open the admin and a wrong one MUST still count.
 - **FR-010**: Admins MUST be able to set the boot behavior to "Always kiosk", "Restore previous
   state" or "Off". The default is "Restore previous state".
 - **FR-011**: Bastion MUST record whether kiosk mode is on, every time it starts or stops, so
@@ -230,10 +233,12 @@ else changes.
 - **FR-015**: Changes to display settings MUST apply to a running kiosk session within 2
   seconds of saving.
 - **FR-016**: If the configured app cannot be launched, Bastion MUST show a locked fallback
-  screen with the admin exit available.
+  screen with the admin exit available. The fallback MUST clear by itself, while it is in front,
+  once its cause is gone: the app can be opened, another app is pinned, or an on-device exit works
+  again.
 - **FR-016a**: In single-app mode, when the pinned app crashes or closes, Bastion MUST relaunch
   it within 3 seconds; after 3 failed launches within one minute it MUST show the fallback
-  screen (FR-016) with a Retry action. On Android 11+ with exit records readable (granted over
+  screen (FR-016) with a Retry action. That one clears only by Retry or by pinning another app. On Android 11+ with exit records readable (granted over
   adb at setup), only a crash counts as a failure; any other close (for example Back on the
   app's first screen) is relaunched without counting. Otherwise a launch failed when the app
   closes less than 5 seconds after Bastion started it.
@@ -250,7 +255,7 @@ else changes.
 - **FR-016c**: Turning kiosk mode off MUST lift every hardening control that applies only
   during kiosk mode.
 - **FR-017**: The admin screen MUST itself be reachable only through the PIN while kiosk mode
-  is running.
+  is running, and MUST ask for it again after 5 minutes without a touch, also while it is open.
 - **FR-018**: Bastion MUST support recovery over a USB debugging connection that ends kiosk
   mode and clears the PIN without a factory reset.
 - **FR-019**: All settings MUST be stored on the device and survive reboots and app updates.

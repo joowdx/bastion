@@ -75,8 +75,9 @@
 
 - **Decision**: PBKDF2WithHmacSHA256, 120 000 iterations, 16-byte random salt, stored in
   DataStore. Lockout: after 5 wrong in a row, wait 30 s, doubling per further failed round,
-  capped at 15 min; based on `SystemClock.elapsedRealtime` plus a wall-clock copy so reboots do
-  not reset it.
+  capped at 15 min. The end is stored as wall-clock time, so reboots do not reset it. A remaining
+  time longer than that round could have set means the clock went back: it is ignored, so the PIN
+  can't be locked out for months. The failed count stays, so the next round still doubles.
 - **Rationale**: available in the platform JCA with no extra library.
 
 ## R7. Hardening controls (AOSP)
@@ -100,7 +101,9 @@ Always during kiosk: `DISALLOW_CREATE_WINDOWS` is **not** used (it would break t
 - **Decision**: `RecoveryReceiver` protected by `android.permission.DUMP` (held by the adb shell,
   not by normal apps). `adb shell am broadcast -a com.bastion.kiosk.action.RECOVER -n
   com.bastion.kiosk/.recovery.RecoveryReceiver` stops kiosk, lifts restrictions and clears the
-  PIN. Debug builds are `testOnly` so `dpm remove-active-admin` works during development.
+  PIN. If a start or stop is running, it waits for that one for a few seconds at most and then
+  stops. The PIN is cleared even if kiosk couldn't be stopped, and the log (`Bastion.Recovery`)
+  says what happened. Debug builds are `testOnly` so `dpm remove-active-admin` works during development.
 - **Rationale**: always reachable over USB debugging, unreachable by other apps on the device.
 
 ## R9. Samsung Knox
@@ -137,3 +140,19 @@ Sources: docs.samsungknox.com developer reference (Knox API 41, July 2026).
   later).
 - **Not verified**: compile against the real jar and on-device behavior; both need the
   admin's Samsung download and license (quickstart step 9).
+
+## R10. Damaged data and failed writes
+
+- **Decision**: a damaged DataStore file is replaced by an empty one
+  (`ReplaceFileCorruptionHandler`), so Bastion then reads as a new install with kiosk off. Without
+  it every read throws, and neither the PIN nor recovery works (constitution II).
+- With no handled boot stored, the next start of Bastion's process applies the plan for the stored
+  state (`AppStart`). After a reset that is the off plan, which lifts what kiosk had set.
+- **Lost with the file**: all settings, the PIN, the previous launcher and the record of granted
+  apps. Permissions granted to kiosk apps stay granted and locked until each app is allowed again
+  and kiosk stops.
+- **Failed writes** (full storage): a write of the on/off state is tried twice. An off that can't be
+  saved still lifts every policy and stays off in memory; if Bastion's process then dies before a
+  later write works, the file still says on. A manual switch's kiosk hours hold is kept in memory the
+  same way, so the schedule doesn't undo the switch. An on that can't be saved is refused, unless the file
+  already says on.

@@ -63,8 +63,8 @@ every setting in FR-003 matches, and A's PIN opens B's admin screen.
 **Acceptance Scenarios**:
 
 1. **Given** a valid file, **When** the admin picks it, **Then** Bastion shows a summary of the
-   settings it will apply (mode, apps, display, boot behavior, hardening, Knox options) before
-   changing anything.
+   settings it will apply (mode, apps, display, boot behavior, kiosk hours, hardening, Knox
+   options) before changing anything.
 2. **Given** the summary is shown, **When** the admin confirms, **Then** every setting in FR-003
    is replaced with the file's values and the admin screen shows them.
 3. **Given** the summary is shown, **When** the admin cancels, **Then** no setting changes.
@@ -100,8 +100,9 @@ unchanged for the first two.
 3. **Given** a file with a value Bastion does not recognise (for example an unknown kiosk mode),
    **When** the admin picks it, **Then** Bastion names the bad setting and changes nothing.
 4. **Given** a file naming apps not installed on this device, **When** the admin picks it,
-   **Then** the summary lists the missing apps and warns that kiosk mode cannot start until they
-   are installed; the admin can still confirm.
+   **Then** the summary lists the missing apps and warns that kiosk shows only Bastion's locked
+   screen until the app is installed (single-app mode), or that they won't show in kiosk until they are installed
+   (multi-app mode); the admin can still confirm.
 5. **Given** an imported configuration whose apps are missing, **When** kiosk mode starts or the
    device boots into kiosk mode, **Then** Bastion behaves as in 001 when the configured app is
    unavailable: its locked fallback screen with the admin exit, or its admin screen at boot.
@@ -113,7 +114,8 @@ unchanged for the first two.
 - The device has no admin PIN and the file has none either: the settings are imported, and kiosk
   mode still cannot start until a PIN is set (001 FR-005).
 - The file's PIN hash is malformed (not a valid hash and salt): the whole import is rejected.
-- The admin imports a file whose PIN they do not know: the admin screen then needs that PIN; the
+- The admin imports a file whose PIN they do not know (replacing a PIN takes the current one, not
+  the file's): the admin screen then needs that PIN; the
   recovery over USB debugging (001 FR-018) still clears it, so the device is never locked out.
 - The file lists Bastion itself among the allowed apps: Bastion drops it, as it does for manual
   choices.
@@ -139,7 +141,8 @@ unchanged for the first two.
 - **FR-001**: Export and import MUST be reachable only from Bastion's admin screen, which is
   itself protected by the admin PIN whenever a PIN is set (001 FR-017).
 - **FR-002**: Admins MUST be able to export the current configuration to a location they choose
-  with the system file picker, and import a file they choose the same way.
+  with the system file picker, and import a file they choose the same way. When a PIN is set,
+  export MUST ask for it first, because the file holds its hash.
 - **FR-003**: The exported file MUST contain: kiosk mode, allowed apps in order, full screen,
   status bar, boot behavior, every hardening control (001 FR-016b), every Knox option
   (001 FR-021), and, when a PIN is set, the admin PIN's salted hash and salt.
@@ -157,13 +160,15 @@ unchanged for the first two.
   larger than 64 KB, has an unsupported version, or has a setting with a value of the wrong
   type or outside its allowed values, and MUST say why in plain language.
 - **FR-009**: Before applying an accepted file, Bastion MUST show a summary of the settings it
-  will apply, say whether the admin PIN will be replaced, list any allowed apps that are not
-  installed on this device (the import stays allowed), and require the admin to confirm.
+  will apply, naming every hardening and Knox switch that is on, say whether the admin PIN will
+  be replaced, list any allowed apps that are not installed on this device (the import stays
+  allowed), and require the admin to confirm. When the file replaces a PIN that is set, the
+  current PIN MUST be entered too.
 - **FR-010**: On confirmation, Bastion MUST replace every kiosk setting in FR-003 with the
   file's values (settings missing from the file take their 001 defaults). If the file has a PIN
   hash, Bastion MUST replace the device's PIN with it and reset the wrong-entry counters; if
   not, the device's PIN stays as it is. The Knox license and kiosk on/off state MUST stay
-  unchanged.
+  unchanged; a file that turns kiosk hours on takes effect at their next change.
 - **FR-011**: Applying an import while kiosk mode runs MUST update the running session within
   2 seconds, exactly as a manual settings change does (001 FR-015).
 - **FR-012**: An imported configuration MUST obey every 001 safety rule: Bastion is never in

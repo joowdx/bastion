@@ -59,7 +59,7 @@ One UI can change SystemUI, so anything about the UI is gated on the device in q
 
 - **Decision**: if `POST_NOTIFICATIONS` isn't granted, grant it to Bastion with
   `setPermissionGrantState(admin, self, POST_NOTIFICATIONS, GRANTED)`, through `KioskPolicy`. Do this
-  when the shade exit is turned on and at every on plan.
+  when the shade exit is turned on, at every start, and at boot before the exit check.
 - **Source**: `DevicePolicyManagerService.setPermissionGrantState()` / `canGrantPermission()`. Any
   runtime permission outside `SENSOR_PERMISSIONS` can be granted, and no rule stops the admin from
   targeting itself. The manifest already declares `POST_NOTIFICATIONS`.
@@ -118,10 +118,17 @@ One UI can change SystemUI, so anything about the UI is gated on the device in q
 - **Decision**: one `reconcile()` entry point. It:
   - computes the desired state (data-model `ScheduleDecider`);
   - starts or stops kiosk if needed;
-  - schedules the next change and the warning.
+  - schedules the next change and the warning. The next change is set before the start or stop, so
+    a crash during the switch still leaves an alarm.
 - **When it runs**:
   - at boot, from `handleBootIfNeeded`, which replaces `BootDecider`'s wish while hours are on;
+  - each time Bastion's process starts, once this boot's decision is made (`AppStart`): a stop time
+    that passed while the process was dead is caught up. A start already skipped in this window is
+    not tried again;
   - on `TIME_SET` and `TIMEZONE_CHANGED`;
+  - on `ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`. Android sends it only when exact
+    alarms are allowed again. Taking them away cancels the alarms without a broadcast, and the next
+    process start sets them again;
   - on `MY_PACKAGE_REPLACED`;
   - on every alarm;
   - whenever the kiosk hours config changes;
@@ -130,8 +137,8 @@ One UI can change SystemUI, so anything about the UI is gated on the device in q
   duplicate alarm is harmless.
 - While kiosk hours are on, the boot decision itself runs inside `reconcile()`, under its mutex, so
   boot and the config collector can't both start kiosk.
-- If a scheduled start finds another switch running (`start()` returns `null`), reconcile sets a
-  RETRY alarm 30 s out instead of dropping the change.
+- If a scheduled start finds another switch running (`start()` returns `null`, as it also
+  does when the state can't be saved), reconcile sets a RETRY alarm 30 s out instead of dropping the change.
 
 ## R8. Hold semantics (FR-017)
 
@@ -139,7 +146,11 @@ One UI can change SystemUI, so anything about the UI is gated on the device in q
   - `KioskController.start`/`stop` take a `source` of MANUAL, SCHEDULE or BOOT. Only MANUAL
     writes or clears a hold.
   - Other routes into stop (adb recovery, `onDisabled`, the session admin) count as MANUAL.
-  - The hold's `until` is `ScheduleCalc.nextChange(now).at` at that moment.
+  - The hold's `until` is `ScheduleCalc.nextChange(now).at` for the hours as they are now: an edit
+    during a valid hold moves it. An expired hold is dropped first, never moved.
+  - A hold that can't be written (full storage) stays in memory until a later write works, so no
+    reconcile undoes the manual switch while Bastion's process lives (001 research R10).
+  - A scheduled stop keeps an open admin screen open, like Stop kiosk on that screen.
 - **Rationale**: the owner who stops kiosk at 10:00 on a workday expects it not to come back until
   tomorrow's start.
 
@@ -149,7 +160,8 @@ One UI can change SystemUI, so anything about the UI is gated on the device in q
   - Rename `StartProblem.COMBO_SERVICE_OFF` to `NO_DEVICE_EXIT`. `OnDeviceExits.available()` must
     be non-empty for single-app mode.
   - `ComboKeyService.onUnbind` and `KioskHomeActivity.onSingleAppResume` show the lost-exit
-    fallback only when `available()` is empty.
+    fallback only when `available()` is empty, and `KioskReturn` goes to it instead of the pinned
+    app. The service connecting again, or notifications being unblocked, clears it.
   - A `NotificationManager` channel or permission change during kiosk is caught at the next
     resume of `KioskHomeActivity`, and also by a check on `ACTION_APP_BLOCK_STATE_CHANGED` and
     `ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED`. Both are delivered to manifest receivers of

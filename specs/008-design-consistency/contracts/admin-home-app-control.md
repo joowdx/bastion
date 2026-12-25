@@ -28,7 +28,7 @@ group. Inside the status card, under the state and the mode/apps summary:
 | Row | Title | Summary (accent) | Disabled reason |
 |-----|-------|------------------|-----------------|
 | SwitchRow | Quiet other apps | the last run's text ("Quieted 292 apps at 12:09. 27 closed." or "All apps back to normal at 12:30."). If there is no run yet: "While kiosk runs" when on, none when off. While running: "Running…". | "Needs Android 11 or later." or "Needs one-time setup." (unchanged) |
-| ActionRow (only when setup is supported but not ready) | Set up app control | — | — |
+| ActionRow (only when setup is supported but not ready) | Set up app control | — | "Stop kiosk to change this" while kiosk runs |
 | InfoRow (only when some apps failed) | Couldn't handle | the app labels, comma-separated | — |
 | SwitchRow | Turn off animations | "While kiosk runs" when on | unchanged |
 

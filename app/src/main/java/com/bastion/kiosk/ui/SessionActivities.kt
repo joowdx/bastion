@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.addCallback
 import com.bastion.kiosk.BastionApp
-import com.bastion.kiosk.auth.AdminSession
 import com.bastion.kiosk.policy.KioskSwitch
 import java.lang.ref.WeakReference
 
@@ -24,9 +23,12 @@ class SessionPinActivity : PinActivity() {
         onBackPressedDispatcher.addCallback(this) { KioskReturn.toKiosk(this@SessionPinActivity) }
     }
 
-    /** Stays in this task: no NEW_TASK. [PinActivity] finishes this screen afterwards. */
+    /**
+     * Stays in this task: no NEW_TASK. [PinActivity] finishes this screen afterwards. CLEAR_TOP
+     * replaces a session admin the exit combo or notification opened this PIN over, and its file picker.
+     */
     override fun openAdmin() {
-        startActivity(Intent(this, SessionAdminActivity::class.java))
+        startActivity(Intent(this, SessionAdminActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
 
     override fun cancel() = KioskReturn.toKiosk(this)
@@ -63,7 +65,6 @@ class SessionAdminActivity : AdminActivity() {
         if (BastionApp.from(this).controller.switching.value != KioskSwitch.IDLE) return
         val am = getSystemService(ActivityManager::class.java)
         if (am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE) {
-            AdminSession.lock()
             KioskReturn.toKiosk(this)
         } else {
             finish()

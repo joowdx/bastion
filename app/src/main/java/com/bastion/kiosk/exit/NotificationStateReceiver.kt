@@ -33,7 +33,9 @@ class NotificationStateReceiver : BroadcastReceiver() {
                     app.exitNotifier.showExit()
                 }
                 if (active && config.mode == KioskMode.SINGLE_APP && app.controller.onDeviceExits(config).isEmpty()) {
-                    KioskHomeActivity.open(context, exitLost = true)
+                    KioskHomeActivity.open(context)
+                } else {
+                    KioskHomeActivity.onExitsChanged()
                 }
             } finally {
                 pending.finish()

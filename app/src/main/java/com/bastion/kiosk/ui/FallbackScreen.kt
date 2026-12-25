@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -19,7 +19,8 @@ import com.bastion.kiosk.ui.components.LightPreview
 import com.bastion.kiosk.ui.components.DarkPreviews
 
 /**
- * Shown when the pinned app keeps failing or is missing (001 FR-016a; 005 FR-025). The reason is
+ * Shown when the pinned app keeps failing or is missing, or when no allowed app is installed
+ * (001 FR-016, FR-016a; 005 FR-025). The reason is
  * shown in full below the title; Try again sits in the lower half. The admin corner stays available.
  */
 @Composable
@@ -38,7 +39,7 @@ fun FallbackScreen(message: String, onRetry: (() -> Unit)?, onAdmin: () -> Unit)
                 modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        CornerTaps(Modifier.align(Alignment.TopStart), onTriggered = onAdmin)
+        CornerTaps(Modifier.align(AbsoluteAlignment.TopLeft), onTriggered = onAdmin)
     }
 }
 

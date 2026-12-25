@@ -34,4 +34,4 @@ Validation rules:
 | config | `KioskConfig` | what will be applied |
 | missingApps | `List<String>` | allowed packages (Bastion removed, de-duplicated) not launchable here |
 | replacesPin | `Boolean` | file carries a PIN hash |
-| startable | `Boolean` | `config.hasRequiredApps(self)` and no missing apps |
+| startable | `Boolean` | `config.hasRequiredApps(self)`; missing apps only warn |

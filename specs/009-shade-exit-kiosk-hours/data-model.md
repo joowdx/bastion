@@ -36,11 +36,15 @@ unchanged.
 
 `ScheduleHold(active: Boolean, until: Long)`:
 - `active` is the state the admin chose by hand.
-- `until` is the epoch time of the next scheduled change at the moment of the manual action. Once
-  `now ≥ until`, the hold is void and gets cleared.
+- `until` is the epoch time of the next scheduled change. Once `now ≥ until`, the hold is void and
+  gets cleared. While it is valid, editing the hours moves `until` to the next change of the new
+  hours.
 - It is written only when kiosk hours are on and the manual action goes against the schedule: a
   stop inside the window, or a start outside it. A manual action that agrees with the schedule
   writes no hold.
+- Importing a configuration never starts or stops kiosk by itself (`KioskSchedule.keepingState`):
+  if the new hours want the other state now, a hold keeps the current one. It replaces any earlier
+  hold, which was a choice against the old hours.
 
 `SkippedStart(at: Long, problems: List<StartProblem>)`:
 - Written when a scheduled start returns problems.
@@ -84,9 +88,12 @@ Callers compare the desired state with the stored `active` and start or stop thr
   - Knox `hideSystemBars` hides the status bar.
 - Single-app start needs a non-empty set (FR-008). `StartProblem.COMBO_SERVICE_OFF` is renamed
   `NO_DEVICE_EXIT`, and its text names both choices.
+- `comboOn` is false after Android unbinds the key-combo service, until it connects again, even if
+  Accessibility settings still list it.
 - `KioskHomeActivity.onSingleAppResume` shows the lost-exit fallback only when the set is empty
-  (FR-009). The message names whichever exits are still possible, such as the corner taps on that
-  screen.
+  (FR-009). The message says which exit isn't working, or that none is turned on, and names the
+  corner taps on that screen. It clears by itself when the set is no longer empty.
+- `KioskReturn` doesn't bring the pinned app forward when the set is empty.
 
 ## PolicyPlan (existing): changes in `KioskPlanner.features` / `plan`
 

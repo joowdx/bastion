@@ -27,7 +27,13 @@ class ImportPreviewTest {
         assertFalse(preview(single).replacesPin)
     }
 
-    @Test fun `installed required apps make it startable`() {
+    @Test fun `only a file that replaces a set PIN needs the current one`() {
+        assertTrue(preview(single, pin).needsCurrentPin(hasPin = true))
+        assertFalse(preview(single, pin).needsCurrentPin(hasPin = false))
+        assertFalse(preview(single).needsCurrentPin(hasPin = true))
+    }
+
+    @Test fun `the required apps make it startable`() {
         assertTrue(preview(single).startable)
         assertTrue(preview(KioskConfig(mode = KioskMode.MULTI_APP, allowedPackages = installed.toList())).startable)
     }
@@ -37,7 +43,8 @@ class ImportPreviewTest {
         assertFalse(preview(single.copy(allowedPackages = emptyList())).startable)
     }
 
-    @Test fun `missing apps are listed in order and block start`() {
+    /** Same as KioskController.startProblems, which doesn't look at what is installed. */
+    @Test fun `missing apps are listed in order and don't change startable`() {
         val p = preview(
             KioskConfig(
                 mode = KioskMode.MULTI_APP,
@@ -45,7 +52,7 @@ class ImportPreviewTest {
             ),
         )
         assertEquals(listOf("com.gone.b", "com.gone.a"), p.missingApps)
-        assertFalse(p.startable)
+        assertTrue(p.startable)
     }
 
     @Test fun `bastion and duplicates are dropped before checking`() {

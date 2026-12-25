@@ -50,9 +50,10 @@ encrypted app storage. No database.
 
 | Field | Type | Rules |
 |-------|------|-------|
-| active | Boolean | written synchronously (`edit` awaited) on every start/stop, before the policy change |
+| active | Boolean | written synchronously (`edit` awaited) on every start/stop, before the policy change; if the write fails, off is kept in memory and on is refused (research R10) |
 | changedAt | epoch millis | informational |
 | previousLauncher | component name, nullable | recorded once at provisioning; target for HOME forwarding |
+| grantedApps | Set of package names | apps whose permissions a kiosk plan granted and hasn't released; written before granting, shrunk after releasing; empty on installs from before it existed |
 
 State transitions: `OFF → ACTIVE` (admin start, boot decision) and `ACTIVE → OFF` (PIN exit,
 recovery broadcast, device owner lost).
@@ -64,7 +65,7 @@ recovery broadcast, device owner lost).
 | pinHash | Base64 | PBKDF2WithHmacSHA256, 120 000 iterations, 256-bit |
 | pinSalt | Base64 | 16 random bytes, new on every PIN change |
 | failedAttempts | Int | reset to 0 on success |
-| lockoutUntilWall | epoch millis | 0 = none; 30 s × 2^(round−1), max 15 min |
+| lockoutUntilWall | epoch millis | 0 = none; 30 s × 2^(round−1), max 15 min; ignored when further away than its round could set (research R6) |
 
 PIN: 4–8 digits. Kiosk cannot start while `pinHash` is empty.
 
@@ -76,10 +77,12 @@ less than 5 s after launch.
 
 ## Derived: PolicyPlan (pure, never stored)
 
-Output of `KioskPlanner.plan(config, active, knoxAvailable)`: lock task packages, lock task
+Output of `KioskPlanner.plan(config, active, knoxAvailable, …)`: lock task packages, lock task
 feature flags, status bar disabled, user restrictions to set, user restrictions to clear,
 camera disabled, keep-screen-on global setting, Bastion-as-HOME, and the Knox operations to
 apply. Applying the plan for `active = false` must clear everything the `true` plan set.
+Every plan also releases the permissions of `grantedApps` that it doesn't grant itself, so an app
+taken off the list loses them.
 
 ## Derived: BootAction (pure)
 

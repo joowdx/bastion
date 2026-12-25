@@ -57,8 +57,8 @@ v0.5.0 control must be found in the place listed and must do what it did in v0.5
 1. Phone in portrait: every key is in the lower half of the screen (SC-006).
 2. Enter a wrong PIN: the dots clear and shake, an error line appears and the phone vibrates. With
    TalkBack on, the error is announced.
-3. Keep entering wrong PINs until rate-limited: the keys are dimmed and disabled, and "Try again in
-   N s" counts down.
+3. Keep entering wrong PINs until rate-limited: the digit and backspace keys are dimmed and
+   disabled, "Try again in N s" counts down, and Cancel still works at full strength.
 4. Enter the correct PIN: the admin home opens.
 
 ## 4. Kiosk-facing screens (US3)

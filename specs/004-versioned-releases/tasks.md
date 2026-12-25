@@ -250,7 +250,7 @@ reopens on the PIN with settings kept.
 - [X] T030 [US4] Implement `UpdateVerifier` in `…/update/UpdateVerifier.kt` until T028 passes.
   - The pure core does the comparisons.
   - An adapter reads the package with
-    `PackageManager.getPackageArchiveInfo(path, GET_SIGNING_CERTIFICATES)` and the installed
+    `PackageManager.getPackageArchiveInfo(path, UpdateVerifier.ARCHIVE_FLAGS)` and the installed
     certificates with `getPackageInfo` (research R7).
 - [X] T031 [US4] Add `mayInstall` to `…/update/UpdatePolicy.kt` until T029 passes.
 - [X] T032 [US4] Add downloads to `…/update/UpdateClient.kt` (contracts/release-feed.md

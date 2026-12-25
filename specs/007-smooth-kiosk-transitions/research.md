@@ -27,8 +27,8 @@ kept.
 
 **Alternatives considered**: applying only the fast policies before showing kiosk content and the
 rest afterwards was rejected: the pinned app would start before its permissions are granted.
-Making the permission grants cheaper (skipping already-granted ones) is a later optimisation;
-the freeze goes away either way.
+Making the permission grants cheaper was left for later, since the freeze goes away either way. It
+is done now: a permission that already has the planned state is skipped.
 
 ## R2. Why the admin screen vanishes on Stop
 
@@ -98,10 +98,12 @@ so Bastion holds a single locked task.
 - **Returning to kiosk** (`KioskReturn`): Back to kiosk, and Back or Cancel on the session PIN,
   must not reveal the kiosk home. In single-app the kiosk home would treat that as the pinned app
   ending and run its relaunch path, which drops lock task from a non-root task. So in single-app,
-  when the fallback screen isn't showing, the session screen first brings the pinned app's
-  existing task forward. It does this with the app's launch intent and `NEW_TASK`, without
-  touching lock task. Then it finishes. In multi-app, and on the fallback screen, it only
-  finishes, and the grid or fallback screen resumes.
+  when the fallback screen isn't showing and an on-device exit is left (009 FR-009), the session
+  screen first brings the pinned app's existing task forward. It does this with the app's launch
+  intent and `NEW_TASK`, without touching lock task. Then it finishes, together with a session admin
+  under it (the exit combo can open the PIN over one). In every other case it opens
+  the kiosk home before it finishes, and the grid or fallback screen resumes. Finishing alone isn't
+  enough: the PIN can be on top of the session admin or its file picker, or in a task of its own.
 
 After Stop, the session admin stays on top of the kiosk home. When it is closed, the kiosk home
 resumes, sees kiosk off, and forwards Home as today.

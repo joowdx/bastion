@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
+import com.bastion.kiosk.config.KnoxOptions
 import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.ui.admin.AdminActions
 import com.bastion.kiosk.ui.admin.AdminCategory
@@ -39,6 +40,8 @@ import com.bastion.kiosk.ui.admin.PreviewAdmin
 fun KnoxPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
     val license = ui.knox
     val options = ui.config.knox
+    // Each switch changes only itself, on top of what is stored now.
+    val set: ((KnoxOptions) -> KnoxOptions) -> Unit = { edit -> actions.change { it.copy(knox = edit(it.knox)) } }
     val active = license.status == KnoxStatus.ACTIVE
     val status = when (license.status) {
         KnoxStatus.UNAVAILABLE -> "Not available"
@@ -76,7 +79,8 @@ fun KnoxPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
                             "Activate",
                             { actions.activateKnox(key); key = "" },
                             Modifier.padding(top = 12.dp),
-                            enabled = key.isNotEmpty() && license.status != KnoxStatus.ACTIVATING,
+                            // Also while activating: an answer that never came must not block a retry.
+                            enabled = key.isNotEmpty(),
                         )
                     }
                 }
@@ -85,23 +89,23 @@ fun KnoxPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
         Group(header = "Options") {
             SwitchRow(
                 "Hide system bars for every app", options.hideSystemBars,
-                { v -> actions.change { it.copy(knox = options.copy(hideSystemBars = v)) } },
+                { v -> set { it.copy(hideSystemBars = v) } },
                 summary = if (ui.config.fullScreen) null else "Needs full screen on",
                 enabled = active, disabledReason = inactive,
             )
             SwitchRow(
                 "Block split screen and pop-up view", options.blockMultiWindow,
-                { v -> actions.change { it.copy(knox = options.copy(blockMultiWindow = v)) } },
+                { v -> set { it.copy(blockMultiWindow = v) } },
                 enabled = active, disabledReason = inactive,
             )
             SwitchRow(
                 "Block edge panels and task manager", options.blockEdgeAndTaskManager,
-                { v -> actions.change { it.copy(knox = options.copy(blockEdgeAndTaskManager = v)) } },
+                { v -> set { it.copy(blockEdgeAndTaskManager = v) } },
                 enabled = active, disabledReason = inactive,
             )
             SwitchRow(
                 "Block power off", options.blockPowerOff,
-                { v -> actions.change { it.copy(knox = options.copy(blockPowerOff = v)) } },
+                { v -> set { it.copy(blockPowerOff = v) } },
                 summary = "Power key, quick panel and power menu",
                 enabled = active, disabledReason = inactive,
             )

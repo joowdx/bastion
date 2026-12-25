@@ -66,7 +66,9 @@
   `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT` and calls
   `KioskController.allowFilePicker(pkg)`, which re-applies the plan with that package appended to
   the lock-task allowlist (`KioskPlanner.plan(..., extraPackages)`); on the picker result (or
-  cancel) `allowFilePicker(null)` re-applies without it. When kiosk is off nothing changes.
+  cancel) `allowFilePicker(null)` re-applies without it. When kiosk is off nothing changes. Stopping
+  kiosk, coming back to the kiosk home and leaving an admin or PIN screen for the kiosk also end it,
+  because the picker's result never arrives when its caller is gone.
 - **Rationale**: lock task mode blocks activities of packages not on the allowlist, so the system
   file picker cannot open during a kiosk session (US2-6). The window is opened only from the
   PIN-protected admin screen and closes on return; any boot or later `reapply()` drops it.

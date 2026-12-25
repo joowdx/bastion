@@ -1,5 +1,10 @@
 package com.bastion.kiosk.ui.components
 
+import android.app.Activity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import android.view.Gravity
@@ -82,6 +87,21 @@ fun RowScope.DialogButton(
     }
 }
 
+/**
+ * Tells [activity] about every touch and key press, without consuming it. Android reports only
+ * those in the activity's own window, and the admin session must not run out while a dialog is in use.
+ */
+private fun Modifier.reportUseTo(activity: Activity?): Modifier = this
+    .onPreviewKeyEvent { activity?.onUserInteraction(); false }
+    .pointerInput(activity) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial)
+                activity?.onUserInteraction()
+            }
+        }
+    }
+
 @Composable
 private fun DialogFrame(
     onDismiss: () -> Unit,
@@ -94,6 +114,7 @@ private fun DialogFrame(
 ) {
     // Read from the activity window, outside the dialog: inside, the window is the dialog itself.
     val maxHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.8f
+    val activity = LocalActivity.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -112,6 +133,7 @@ private fun DialogFrame(
                 shape = BastionShapes.Dialog,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
+                    .reportUseTo(activity)
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)

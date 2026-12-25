@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,9 +32,11 @@ import com.bastion.kiosk.config.ConfigCodec
 import com.bastion.kiosk.config.DecodeResult
 import com.bastion.kiosk.config.ImportPreview
 import com.bastion.kiosk.config.KioskConfig
+import com.bastion.kiosk.config.orOnIoError
 import com.bastion.kiosk.exit.ComboKeyService
 import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.policy.KioskSwitch
+import com.bastion.kiosk.policy.OwnerRemoval
 import com.bastion.kiosk.schedule.ScheduleState
 import com.bastion.kiosk.ui.admin.AdminActions
 import com.bastion.kiosk.ui.admin.AdminNav
@@ -51,9 +55,12 @@ import com.bastion.kiosk.update.CheckResult
 import com.bastion.kiosk.update.InstallState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 /**
  * Admin screen: the admin home and its category pages (005 contracts/admin-navigation.md).
@@ -64,21 +71,23 @@ open class AdminActivity : ComponentActivity() {
     private var comboOn by mutableStateOf(false)
     private var notificationsUsable by mutableStateOf(true)
     private var deviceOwner by mutableStateOf(false)
-    private var transferMessage by mutableStateOf<TransferMessage?>(null)
     private var pendingImport by mutableStateOf<Pair<ConfigBundle, ImportPreview>?>(null)
-    private var ownerMessage by mutableStateOf<String?>(null)
     private var appSetup by mutableStateOf(AppControlSetup.NOT_READY)
     private var failedLabels by mutableStateOf<List<String>>(emptyList())
-    private var removingOwner by mutableStateOf(false)
+    private var missingApps by mutableStateOf<List<String>>(emptyList())
     private var exactAlarms by mutableStateOf(true)
     private var checking by mutableStateOf(false)
     private var checkResult by mutableStateOf<String?>(null)
     private var installState by mutableStateOf<InstallState?>(null)
     /** Checks and downloads stop when the admin screen goes away (004 research R6). */
     private val updateJobs = mutableListOf<Job>()
+    /** Runs between onResume and onPause: sends an idle screen back to the PIN (FR-017). */
+    private var sessionWatch: Job? = null
 
     /** The open page, so leaving the admin area or a fresh unlock returns to the home. */
     private var nav: AdminNavState? = null
+    /** The session ran out: the PIN screen comes next, and a new admin screen after it. */
+    private var toPin = false
     /** Set while Bastion opens a screen of its own (file picker, Accessibility settings): keep the page. */
     private var keepPage = false
 
@@ -92,20 +101,22 @@ open class AdminActivity : ComponentActivity() {
         if (uri != null) readImport(uri)
     }
 
+    // Settings, the PIN, start, stop, import and owner removal run in the app scope: leaving or
+    // rotating this screen can't drop them half done.
     private val actions = object : AdminActions {
         override fun change(transform: (KioskConfig) -> KioskConfig) {
-            lifecycleScope.launch {
+            save {
                 app.store.updateConfig(transform)
                 app.controller.reapply()
             }
         }
 
         override fun setPin(pin: String) {
-            lifecycleScope.launch { app.store.setPin(pin) }
+            save { app.store.setPin(pin) }
         }
 
         override fun allowNotifications(openSettings: Boolean) {
-            lifecycleScope.launch {
+            lifecycleScope.launch(app.storageErrors) {
                 app.controller.allowNotifications()
                 notificationsUsable = app.exitNotifier.usable()
                 // The grant can't turn a blocked app or exit channel back on; the admin can.
@@ -138,8 +149,14 @@ open class AdminActivity : ComponentActivity() {
 
         override fun start() {
             if (switching()) return
-            lifecycleScope.launch {
-                val problems = app.controller.start() ?: return@launch // busy: already showing progress
+            app.scope.launch {
+                val problems = app.controller.start()
+                if (problems == null) {
+                    // Busy already shows progress; otherwise the new state couldn't be saved.
+                    if (!switching()) toast("Kiosk didn't start. $NOT_SAVED")
+                    return@launch
+                }
+                if (isDestroyed) return@launch
                 if (problems.isEmpty()) {
                     finish()
                 } else {
@@ -164,7 +181,6 @@ open class AdminActivity : ComponentActivity() {
 
         override fun backToKiosk() {
             if (switching()) return
-            AdminSession.lock()
             KioskReturn.toKiosk(this@AdminActivity)
         }
 
@@ -179,32 +195,53 @@ open class AdminActivity : ComponentActivity() {
         override fun activateKnox(key: String) = this@AdminActivity.activateKnox(key)
     }
 
+    /** Saves in the app scope, and says so when storage refuses: the screen would just show the old value. */
+    private fun save(work: suspend () -> Unit) {
+        app.scope.launch {
+            try {
+                work()
+            } catch (e: IOException) {
+                Log.w(TAG, "not saved", e)
+                toast(NOT_SAVED)
+            }
+        }
+    }
+
+    private fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        lifecycleScope.launch { app.controller.rememberPreviousLauncher() }
+        lifecycleScope.launch(app.storageErrors) { app.controller.rememberPreviousLauncher() }
         setContent {
             BastionTheme {
                 Surface(Modifier.fillMaxSize()) {
                     val config by app.store.config.collectAsState(initial = null)
                     val state by app.store.state.collectAsState(initial = null)
-                    val hasPin by app.store.hasPin.collectAsState(initial = false)
+                    val hasPin by app.store.hasPin.collectAsState(initial = null)
                     val knox by app.store.knoxLicense.collectAsState(initial = null)
                     val updates by app.store.updateState.collectAsState(initial = null)
                     val switching by app.controller.switching.collectAsState()
                     val runPhase by app.appControl.phase.collectAsState()
                     val runStatus by app.appControl.status.collectAsState(initial = StoredStatus())
                     val schedule by app.store.scheduleState.collectAsState(initial = ScheduleState())
+                    val removingOwner by app.controller.removingOwner.collectAsState()
+                    val ownerMessage by Results.owner.collectAsState()
+                    val transferMessage by Results.transfer.collectAsState()
                     LaunchedEffect(runStatus) { refreshAppControl(runStatus) }
+                    LaunchedEffect(config?.allowedPackages) { refreshMissingApps() }
+                    // A removal started before a rotation ends here too.
+                    LaunchedEffect(removingOwner) { deviceOwner = app.controller.isDeviceOwner() }
                     val navState = rememberAdminNav()
                     SideEffect { nav = navState }
                     val c = config
                     val s = state
                     val k = knox
-                    if (c != null && s != null && k != null) {
+                    val pinSet = hasPin
+                    if (c != null && s != null && k != null && pinSet != null) {
                         val ui = AdminUi(
                             config = c,
                             state = s,
-                            hasPin = hasPin,
+                            hasPin = pinSet,
                             knox = k,
                             knoxAvailable = app.knox.isAvailable(),
                             deviceOwner = deviceOwner,
@@ -224,6 +261,7 @@ open class AdminActivity : ComponentActivity() {
                                 removingOwner = removingOwner,
                             ),
                             hours = HoursUi(schedule, exactAlarms),
+                            missingApps = missingApps,
                         )
                         AdminNav(navState, ui, actions)
                     }
@@ -240,6 +278,14 @@ open class AdminActivity : ComponentActivity() {
         }
     }
 
+    /** The chosen apps Android can't open here, read off the main thread. */
+    private suspend fun refreshMissingApps() {
+        val chosen = app.store.config().cleanPackages(packageName)
+        missingApps = withContext(Dispatchers.IO) { chosen.filterNot(::isLaunchable) }
+    }
+
+    private fun isLaunchable(pkg: String) = packageManager.getLaunchIntentForPackage(pkg) != null
+
     /** True while a start or stop runs; Start, Stop and Back to kiosk do nothing then (007 FR-005). */
     private fun switching() = app.controller.switching.value != KioskSwitch.IDLE
 
@@ -252,6 +298,18 @@ open class AdminActivity : ComponentActivity() {
     /** Sends a locked admin back to the PIN while kiosk runs. */
     protected open fun openPin() {
         PinActivity.open(this)
+    }
+
+    private fun backToPin() {
+        if (isFinishing) return
+        toPin = true
+        openPin()
+        finish()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        AdminSession.touch()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -268,16 +326,27 @@ open class AdminActivity : ComponentActivity() {
         deviceOwner = app.controller.isDeviceOwner()
         exactAlarms = app.alarms.exact() // Alarms & reminders may have changed in Settings (009)
         // Setup may have finished in SelfProvisionActivity (006 T040).
-        lifecycleScope.launch { appSetup = app.appControl.setup() }
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.storageErrors) { appSetup = app.appControl.setup() }
+        lifecycleScope.launch(app.storageErrors) { refreshMissingApps() } // one may have been installed meanwhile
+        lifecycleScope.launch(app.storageErrors) {
             if (app.store.state().active && !AdminSession.isUnlocked()) {
-                openPin()
-                finish()
+                backToPin()
                 return@launch
             }
             // Automatic check: kiosk off, at most once per 24 h, fails silently (FR-009).
-            if (app.updates.autoCheckDue()) updateJobs += lifecycleScope.launch { app.updates.check(auto = true) }
+            if (app.updates.autoCheckDue()) updateJobs += lifecycleScope.launch(app.storageErrors) { app.updates.check(auto = true) }
         }
+        sessionWatch = lifecycleScope.launch(app.storageErrors) {
+            val kioskIdle = combine(app.store.state, app.controller.switching) { state, switching ->
+                state.active && switching == KioskSwitch.IDLE
+            }
+            AdminSession.watch(kioskIdle, ::backToPin)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sessionWatch?.cancel()
     }
 
     override fun onStop() {
@@ -291,17 +360,25 @@ open class AdminActivity : ComponentActivity() {
         if (!isChangingConfigurations && !keepPage) nav?.reset()
     }
 
+    override fun onDestroy() {
+        if (isFinishing && !toPin) {
+            Results.owner.value = null
+            Results.transfer.value = null
+        }
+        super.onDestroy()
+    }
+
     // --- Export / import (002) ---
 
     /** Lets the system file picker run inside lock task before opening it (research R8). */
     private fun openFilePicker(action: String, launch: () -> Unit) {
-        transferMessage = null
+        Results.transfer.value = null
         keepPage = true
         val probe = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         val picker = packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
             ?.activityInfo?.packageName
             ?.takeIf { it != "android" } // a chooser, not the picker itself
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.storageErrors) {
             app.controller.allowFilePicker(picker)
             launch()
         }
@@ -312,8 +389,9 @@ open class AdminActivity : ComponentActivity() {
     }
 
     private fun export(uri: Uri) {
-        lifecycleScope.launch {
-            transferMessage = try {
+        // In the app scope: a session that ran out in the picker closes this screen, not the write.
+        app.scope.launch {
+            Results.transfer.value = try {
                 val text = ConfigCodec.encode(app.store.exportBundle())
                 withContext(Dispatchers.IO) {
                     contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
@@ -327,23 +405,25 @@ open class AdminActivity : ComponentActivity() {
     }
 
     private fun readImport(uri: Uri) {
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.storageErrors) {
             val bytes = try {
                 withContext(Dispatchers.IO) { readLimited(uri, ConfigCodec.MAX_BYTES + 1) }
             } catch (_: Exception) {
                 null
             }
             if (bytes == null) {
-                transferMessage = TransferMessage("Import failed: the file could not be read.", isError = true)
+                Results.transfer.value = TransferMessage("Import failed: the file could not be read.", isError = true)
                 return@launch
             }
             when (val result = ConfigCodec.decode(String(bytes, Charsets.UTF_8))) {
-                is DecodeResult.Error -> transferMessage = TransferMessage(result.message(), isError = true)
+                is DecodeResult.Error -> Results.transfer.value = TransferMessage(result.message(), isError = true)
                 is DecodeResult.Ok -> {
-                    val preview = ImportPreview.of(result.bundle, packageName) {
-                        packageManager.getLaunchIntentForPackage(it) != null
-                    }
-                    pendingImport = result.bundle to preview
+                    // Bastion itself is dropped here, as for manual choices (002 Edge Cases).
+                    val config = result.bundle.config
+                    val bundle = result.bundle.copy(
+                        config = config.copy(allowedPackages = config.cleanPackages(packageName)),
+                    )
+                    pendingImport = bundle to ImportPreview.of(bundle, packageName, ::isLaunchable)
                 }
             }
         }
@@ -367,10 +447,18 @@ open class AdminActivity : ComponentActivity() {
     private fun confirmImport() {
         val (bundle, _) = pendingImport ?: return
         pendingImport = null
-        lifecycleScope.launch {
-            app.store.importConfig(bundle.config, bundle.pin)
-            app.controller.reapply() // live session updates like a manual change (FR-011)
-            transferMessage = TransferMessage("Configuration imported.")
+        app.scope.launch {
+            Results.transfer.value = try {
+                // Importing never starts or stops kiosk, also when the file brings kiosk hours.
+                app.schedule.keepingState { app.store.importConfig(bundle.config, bundle.pin) }
+                if (bundle.config.shadeExit) app.controller.allowNotifications()
+                app.controller.reapply() // live session updates like a manual change (FR-011)
+                notificationsUsable = app.exitNotifier.usable()
+                TransferMessage("Configuration imported.")
+            } catch (e: IOException) {
+                Log.w(TAG, "import", e)
+                TransferMessage("Import failed. $NOT_SAVED", isError = true)
+            }
         }
     }
 
@@ -380,9 +468,7 @@ open class AdminActivity : ComponentActivity() {
     private suspend fun verifyPin(pin: String): PinGate.Result {
         val hashed = app.store.pinHash() ?: return PinGate.Result.Ok
         val correct = withContext(Dispatchers.Default) { PinHasher.verify(pin, hashed) }
-        val (result, next) = PinGate.attempt(app.store.attempts(), correct, System.currentTimeMillis())
-        app.store.setAttempts(next)
-        return result
+        return app.pinAttempts.attempt(correct, System.currentTimeMillis())
     }
 
     private fun updateUi(u: com.bastion.kiosk.config.UpdateState): UpdateUi {
@@ -408,7 +494,7 @@ open class AdminActivity : ComponentActivity() {
         checkResult = null
         if (installState is InstallState.Failed) installState = null
         checking = true
-        updateJobs += lifecycleScope.launch {
+        updateJobs += lifecycleScope.launch(app.storageErrors) {
             try {
                 checkResult = when (val r = app.updates.check(auto = false)) {
                     CheckResult.UpToDate -> "Bastion is up to date"
@@ -425,7 +511,7 @@ open class AdminActivity : ComponentActivity() {
     private fun installNow() {
         checkResult = null
         installState = InstallState.Downloading(0)
-        updateJobs += lifecycleScope.launch {
+        updateJobs += lifecycleScope.launch(app.storageErrors) {
             try {
                 app.updates.install { s -> installState = s }
             } finally {
@@ -435,18 +521,15 @@ open class AdminActivity : ComponentActivity() {
     }
 
     private fun removeOwner() {
-        ownerMessage = null
-        lifecycleScope.launch {
+        if (app.controller.removingOwner.value) return
+        Results.owner.value = null
+        app.scope.launch {
             // Restores quieted apps first, for up to 60 s (006 T036, contracts/admin-ui.md).
-            removingOwner = true
-            val result = try {
+            val result = orOnIoError(OwnerRemoval(removed = false), TAG, "owner removal") {
                 app.controller.removeDeviceOwner()
-            } finally {
-                removingOwner = false
             }
-            deviceOwner = app.controller.isDeviceOwner()
-            val owed = result.stillOwed.map { AppLabels.get(this@AdminActivity, it) }
-            ownerMessage = when {
+            val owed = result.stillOwed.map { AppLabels.get(app, it) }
+            Results.owner.value = when {
                 !result.removed -> "Bastion could not remove itself as device owner."
                 owed.isNotEmpty() -> "Still restricted: ${owed.joinToString(", ")}. Clear their " +
                     "background restriction in Settings › Apps."
@@ -456,7 +539,7 @@ open class AdminActivity : ComponentActivity() {
     }
 
     private fun activateKnox(key: String) {
-        lifecycleScope.launch {
+        lifecycleScope.launch(app.storageErrors) {
             app.store.setKnoxLicense(key, KnoxStatus.ACTIVATING)
             app.knox.activateLicense(key) { ok, error ->
                 app.scope.launch {
@@ -467,7 +550,15 @@ open class AdminActivity : ComponentActivity() {
         }
     }
 
+    /** Kept outside the screen: after a rotation or a new PIN entry, the next one still shows them. */
+    private object Results {
+        val owner = MutableStateFlow<String?>(null)
+        val transfer = MutableStateFlow<TransferMessage?>(null)
+    }
+
     companion object {
+        private const val TAG = "Bastion.Admin"
+        private const val NOT_SAVED = "The change could not be saved. The device's storage may be full."
         private const val EXPORT_NAME = "bastion-config.txt"
         private val IMPORT_TYPES = arrayOf("text/plain", "application/octet-stream")
 

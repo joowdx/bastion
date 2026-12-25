@@ -40,4 +40,6 @@ Guarantees:
 | Remove owner (debug builds only) | `adb shell dpm remove-active-admin com.bastion.kiosk/.admin.BastionAdminReceiver` |
 
 `RECOVER` result: kiosk off, all restrictions lifted, PIN cleared, Bastion admin screen open.
+If a running start or stop doesn't finish within a few seconds, the PIN is still cleared and the
+log says that kiosk may still be on; send it again.
 The receiver requires `android.permission.DUMP`, so only the adb shell can send it.

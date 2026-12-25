@@ -165,7 +165,7 @@ class AppControl(
      */
     suspend fun debuggingOffIfOwed() = withContext(Dispatchers.IO) {
         val since = records.debuggingOnSince() ?: return@withContext
-        if (System.currentTimeMillis() - since < AppControlRunner.TIMEOUT_MS) return@withContext
+        if (!debuggingOffDue(since, System.currentTimeMillis())) return@withContext
         if (settings.canWrite()) settings.put(SecureSettings.ADB_WIFI_ENABLED, "0")
         records.setDebuggingOnSince(null)
         Log.i(TAG, "debugging off (watchdog)")
@@ -223,6 +223,13 @@ class AppControl(
         private const val OFF_SLACK_MS = 15_000L
         private const val BACKOFF_MS = 30_000L
         const val OWNER_REMOVAL_WAIT_MS = 60_000L
+
+        /**
+         * Whether a run that turned Wireless debugging on at [since] must have ended by [now]. A
+         * time in the future means the clock went back, so it counts as ended (research R9).
+         */
+        fun debuggingOffDue(since: Long, now: Long): Boolean =
+            now - since !in 0 until AppControlRunner.TIMEOUT_MS
 
         /**
          * Retry (T035) while a restore left restrictions owed or the run failed, except when setup

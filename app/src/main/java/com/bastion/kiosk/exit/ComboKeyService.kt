@@ -52,6 +52,11 @@ class ComboKeyService : AccessibilityService() {
         }
     }
 
+    override fun onServiceConnected() {
+        unbound = false
+        KioskHomeActivity.onExitsChanged()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
@@ -60,6 +65,7 @@ class ComboKeyService : AccessibilityService() {
      * unless the notification-shade exit still works (009 FR-009).
      */
     override fun onUnbind(intent: Intent?): Boolean {
+        unbound = true
         handler.removeCallbacks(poll)
         val app = BastionApp.from(this)
         app.scope.launch {
@@ -67,14 +73,21 @@ class ComboKeyService : AccessibilityService() {
             if (app.store.state().active && config.mode == KioskMode.SINGLE_APP &&
                 OnDeviceExit.SHADE !in app.controller.onDeviceExits(config)
             ) {
-                KioskHomeActivity.open(this@ComboKeyService, exitLost = true)
+                KioskHomeActivity.open(this@ComboKeyService)
             }
         }
         return super.onUnbind(intent)
     }
 
     companion object {
-        fun isEnabled(context: Context): Boolean {
+        /** Android unbound the service and hasn't connected it again. */
+        @Volatile private var unbound = false
+
+        /** Whether the combo works: turned on, and not unbound since. */
+        fun isEnabled(context: Context): Boolean = !unbound && isTurnedOn(context)
+
+        /** Whether it is on in Accessibility settings, which can still list an unbound service. */
+        fun isTurnedOn(context: Context): Boolean {
             val me = ComponentName(context, ComboKeyService::class.java)
             val enabled = Settings.Secure.getString(
                 context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,

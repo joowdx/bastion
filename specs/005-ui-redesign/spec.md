@@ -454,8 +454,9 @@ apply at once and survive a reboot.
 **Setup**
 
 - **FR-029**: Self-provisioning MUST show the current step name in the viewing area, its position in
-  the sequence, and done/not-done state for each prerequisite; success and failure end states MUST
-  be visually distinct.
+  the sequence, and done/not-done state for each prerequisite Bastion can check before it connects
+  (it can't see accounts, so that one shows no state); success and failure end states MUST be
+  visually distinct.
 
 **Icon and brand mark**
 

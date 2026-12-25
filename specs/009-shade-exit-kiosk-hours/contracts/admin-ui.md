@@ -13,7 +13,7 @@ the new row shows in both modes.
 |-------|-----|
 | Off | `SwitchRow` "Exit from the notification shade", summary "Off" |
 | On, usable | summary "On" |
-| On, not usable | summary names the cause: "Bastion's notifications are blocked" (with an "Allow" action that grants the permission back where it can), or "Hidden by Knox system bars" |
+| On, not usable | summary names the cause: "Bastion's notifications are blocked" (with an "Allow" action that grants the permission back where it can; while kiosk runs it is disabled with "Stop kiosk to change this"), or "Hidden by Knox system bars" |
 
 - Footer while the row is on: "Swipe down and tap Exit kiosk to open the PIN. Other apps'
   notifications also show in the shade. They can't open apps outside the kiosk." (FR-007)
@@ -39,11 +39,13 @@ A new group below "After a reboot":
    - or "Mon–Fri, 08:00–18:00", "Daily, 22:00–06:00 (next day)", and so on.
 2. "Starts" and "Ends" rows. Each opens the Material 3 time picker dialog in 24-hour or 12-hour
    format, following the device's setting.
-3. A days row: seven toggle chips, Mon–Sun, ordered by the locale's first day of the week.
+3. A days row: seven toggle chips, Mon–Sun, ordered by the locale's first day of the week. Selected
+   days are filled with the primary colour.
 4. A footer that changes with the state:
    - On: "Kiosk starts and stops by itself at these times. Manual Start or Stop holds until the
      next scheduled change. While kiosk hours are on, they decide the state after a reboot."
-   - When the "After a reboot" group would be overridden, the group shows the same note.
+   - While kiosk hours are on, the "After a reboot" rows are disabled with "Kiosk hours decide
+     this".
 
 Validation (FR-013), applied whether kiosk hours are on or off:
 - The last selected day chip can't be turned off. Its row says "Pick at least one day".

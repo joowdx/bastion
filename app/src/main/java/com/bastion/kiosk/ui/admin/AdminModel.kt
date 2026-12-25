@@ -61,6 +61,8 @@ data class AdminUi(
     val notificationsUsable: Boolean = true,
     /** 009 kiosk hours: the stored hold and skipped start, and whether alarms are exact. */
     val hours: HoursUi = HoursUi(),
+    /** Chosen apps that can't be opened on this device, usually because they aren't installed. */
+    val missingApps: List<String> = emptyList(),
 ) {
     /** Kiosk off and Bastion able to manage the device (004 FR-009a). */
     val manage: Boolean get() = !state.active && deviceOwner
@@ -90,6 +92,9 @@ data class AdminUi(
 
 /** 009: why the shade exit is turned on but can't be used. */
 enum class ShadeBlock { NOTIFICATIONS_BLOCKED, KNOX_HIDES_BARS }
+
+/** On rows that open Android Settings, which lock task blocks while kiosk runs. */
+const val STOP_KIOSK_TO_CHANGE = "Stop kiosk to change this"
 
 fun ShadeBlock.message() = when (this) {
     ShadeBlock.NOTIFICATIONS_BLOCKED -> "Bastion's notifications are blocked"

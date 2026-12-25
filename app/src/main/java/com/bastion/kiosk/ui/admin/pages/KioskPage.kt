@@ -1,20 +1,33 @@
 package com.bastion.kiosk.ui.admin.pages
 
+import androidx.activity.compose.LocalActivity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.bastion.kiosk.config.KioskMode
 import com.bastion.kiosk.ui.admin.AdminActions
 import com.bastion.kiosk.ui.admin.AdminCategory
 import com.bastion.kiosk.ui.admin.AdminUi
+import com.bastion.kiosk.ui.admin.AppsText
+import com.bastion.kiosk.ui.admin.FORGOTTEN_PIN
+import com.bastion.kiosk.ui.admin.PinConfirmDialog
+import com.bastion.kiosk.ui.admin.STOP_KIOSK_TO_CHANGE
 import com.bastion.kiosk.ui.admin.ShadeBlock
+import com.bastion.kiosk.ui.admin.keptAppIfOthersLost
 import com.bastion.kiosk.ui.admin.message
 import com.bastion.kiosk.ui.admin.rememberAppLabels
+import com.bastion.kiosk.ui.admin.toSingleApp
 import com.bastion.kiosk.ui.apps.AppPickerDialog
 import com.bastion.kiosk.ui.components.ActionRow
 import com.bastion.kiosk.ui.components.BastionScaffold
+import com.bastion.kiosk.ui.components.BottomDialog
+import com.bastion.kiosk.ui.components.DialogButton
 import com.bastion.kiosk.ui.components.Group
 import com.bastion.kiosk.ui.components.NavRow
 import com.bastion.kiosk.ui.components.RadioRow
@@ -32,14 +45,25 @@ fun KioskPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
     val config = ui.config
     val single = config.mode == KioskMode.SINGLE_APP
     var picking by rememberSaveable { mutableStateOf(false) }
+    var confirmingPin by rememberSaveable { mutableStateOf(false) }
     var settingPin by rememberSaveable { mutableStateOf(false) }
-    val label = rememberAppLabels(config.allowedPackages)
+    var confirmingSingle by rememberSaveable { mutableStateOf(false) }
+    val active = ui.state.active
+    val label = rememberAppLabels(config.allowedPackages, ui.missingApps)
+    val activity = LocalActivity.current
+    // The current PIN was checked for this visit only: whoever opens Bastion next enters it again.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (ui.hasPin && activity?.isChangingConfigurations != true) settingPin = false
+    }
 
     BastionScaffold(title = AdminCategory.KIOSK.title, onBack = onBack) {
         Group(header = "Mode") {
             RadioRow(
                 "Single app", single,
-                onClick = { actions.change { it.copy(mode = KioskMode.SINGLE_APP, allowedPackages = it.allowedPackages.take(1)) } },
+                onClick = {
+                    if (config.keptAppIfOthersLost() != null) confirmingSingle = true
+                    else actions.change { it.toSingleApp() }
+                },
                 summary = "One app fills the screen and relaunches if it closes",
             )
             RadioRow(
@@ -51,7 +75,7 @@ fun KioskPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
         Group(header = "Apps") {
             NavRow(
                 title = if (single) "Pinned app" else "Allowed apps",
-                summary = config.allowedPackages.map(label).joinToString().ifEmpty { if (single) "No app chosen" else "No apps chosen" },
+                summary = AppsText.summary(config, ui.missingApps, label),
                 onClick = { picking = true },
             )
         }
@@ -61,15 +85,16 @@ fun KioskPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
                 summary = if (ui.hasPin) "Set" else "Not set",
                 done = ui.hasPin,
                 actionLabel = if (ui.hasPin) "Change" else "Set PIN",
-                onAction = { settingPin = true },
+                onAction = { if (ui.hasPin) confirmingPin = true else settingPin = true },
             )
             if (single) {
                 StatusRow(
                     title = "Exit key combo",
-                    summary = (if (ui.comboOn) "On" else "Off") + " · Vol+ and Vol− for 3 s",
+                    summary = (if (ui.comboOn) "On" else "Off") + " · Vol+ and Vol− for 3 s" +
+                        if (active) "\n$STOP_KIOSK_TO_CHANGE" else "",
                     done = ui.comboOn,
-                    actionLabel = "Open settings",
-                    onAction = actions::openAccessibility,
+                    actionLabel = if (active) null else "Open settings",
+                    onAction = if (active) null else actions::openAccessibility,
                 )
             }
             // 009: shown in both modes; the summary is only the value, the footer explains it.
@@ -88,7 +113,12 @@ fun KioskPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
                 },
             )
             if (config.shadeExit && block == ShadeBlock.NOTIFICATIONS_BLOCKED) {
-                ActionRow("Allow Bastion's notifications", onClick = { actions.allowNotifications() })
+                ActionRow(
+                    "Allow Bastion's notifications",
+                    onClick = { actions.allowNotifications() },
+                    enabled = !active,
+                    disabledReason = STOP_KIOSK_TO_CHANGE,
+                )
             }
         }
     }
@@ -102,6 +132,34 @@ fun KioskPage(ui: AdminUi, actions: AdminActions, onBack: (() -> Unit)?) {
                 picking = false
                 actions.change { it.copy(allowedPackages = apps) }
             },
+        )
+    }
+    val kept = config.keptAppIfOthersLost()
+    if (confirmingSingle && kept != null) {
+        BottomDialog(
+            onDismiss = { confirmingSingle = false },
+            title = "Switch to a single app?",
+            buttons = {
+                DialogButton("Cancel", { confirmingSingle = false })
+                DialogButton("Switch", { confirmingSingle = false; actions.change { it.toSingleApp() } })
+            },
+        ) {
+            Text(
+                "${label(kept)} stays as the pinned app. The others are removed from the list.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+    if (confirmingPin) {
+        PinConfirmDialog(
+            title = "Change the admin PIN?",
+            text = "Enter the current PIN first. $FORGOTTEN_PIN",
+            confirmLabel = "Continue",
+            hasPin = ui.hasPin,
+            verify = actions::verifyPin,
+            onConfirmed = { confirmingPin = false; settingPin = true },
+            onDismiss = { confirmingPin = false },
         )
     }
     if (settingPin) {

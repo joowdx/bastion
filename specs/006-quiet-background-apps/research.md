@@ -189,7 +189,8 @@ tablet before implementation starts.
 - **Decision**: before writing `1`, Bastion stores `debuggingOnSince`, then schedules a one-off
   job (`AppControlJob` with the "off" extra) with a 60 s minimum latency.
   - Every run ends in `finally { if (turnedOn) write 0 }` with a hard 45 s run timeout.
-  - At app start, a stored `debuggingOnSince` older than 45 s is turned off at once.
+  - At app start, a stored `debuggingOnSince` older than 45 s, or later than the clock now (the
+    clock went back), is turned off at once.
   - Together these cover crash, process kill and reboot (SC-005).
 
 ## R10. Progress shown to the admin (FR-018)

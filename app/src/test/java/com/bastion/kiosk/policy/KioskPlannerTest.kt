@@ -179,6 +179,28 @@ class KioskPlannerTest {
         assertEquals(listOf("com.shop.pos"), plan.permissionsReleased)
     }
 
+    @Test fun `an app taken off the list is released by every plan`() {
+        val granting = single.copy(hardening = Hardening(grantAppPermissions = true))
+        val before = setOf("com.old.app", "com.shop.pos")
+
+        val running = planner.plan(granting, active = true, previouslyGranted = before)
+        assertEquals(listOf("com.shop.pos"), running.permissionsGranted)
+        assertEquals(listOf("com.old.app"), running.permissionsReleased)
+
+        val toggledOff = planner.plan(single, active = true, previouslyGranted = before)
+        assertTrue(toggledOff.permissionsGranted.isEmpty())
+        assertEquals(listOf("com.shop.pos", "com.old.app"), toggledOff.permissionsReleased)
+
+        val stopped = planner.plan(granting, active = false, previouslyGranted = before)
+        assertTrue(stopped.permissionsGranted.isEmpty())
+        assertEquals(listOf("com.shop.pos", "com.old.app"), stopped.permissionsReleased)
+    }
+
+    @Test fun `bastion's own grants are never released`() {
+        val plan = planner.plan(single, active = false, previouslyGranted = setOf(self))
+        assertEquals(listOf("com.shop.pos"), plan.permissionsReleased)
+    }
+
     // --- 009 T012: Bastion's own notification permission (research R3) ---
 
     private val selfNotifications = PermissionGrant(self, Permission.POST_NOTIFICATIONS)

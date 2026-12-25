@@ -223,9 +223,14 @@ policy code untouched. Spec references are to [spec.md](spec.md).
   bottom row.
   - Wrong entry: the dots shake (snapping when animations are off), an error line appears, a
     `HapticFeedbackType.Reject` haptic fires, and a `LiveRegion` announcement is made (FR-027).
-  - Rate-limited: the keys are disabled at 38% opacity and "Try again in N s" replaces the error
-    line (FR-028).
+  - Checking: the hash runs off the main thread; the keys are disabled and Unlock shows it is busy.
+  - Rate-limited: the digit keys are disabled at 38% opacity and Cancel stays at full strength. "Too
+    many wrong PINs." replaces the error line, with the wait below it ("Try again in 3 min 20 s").
+    Only the first line is a live region, so TalkBack hears the start and the end, not every second.
+    A lockout that is already running shows as soon as the screen opens (FR-028).
   - On tablets in landscape, the viewing area and keypad sit side by side.
+  - On short landscape windows (under 480 dp high, phones) they also sit side by side, with Unlock
+    under the PIN text and keys of 48 to 72 dp sized to the height (`pinLayout`).
 - **Kiosk home grid**: a dark or light background from the palette, adaptive columns (minimum 128 dp
   cells), 72 dp app icons and two-line labels in the body style. No title or brand mark, keeping
   the screen neutral.
@@ -241,7 +246,7 @@ policy code untouched. Spec references are to [spec.md](spec.md).
     end screens with no step number; Cancelled shows nothing, as today. The mapping is a pure
     function with a test (`SetupStepsTest`).
   - Prerequisites are a grouped container of rows with done/not-done icons and a tonal shortcut
-    button at the right.
+    button at the right, or under the text where the text would get less than 160 dp beside it.
   - The primary action (I'm ready, Continue, Try again) sits in a bottom bar with Cancel as a text
     button.
 - **Not device owner / setup checklist**: on the admin home they take the status card's place, using

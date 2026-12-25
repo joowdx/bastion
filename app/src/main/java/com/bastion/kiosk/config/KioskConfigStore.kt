@@ -1,40 +1,69 @@
 package com.bastion.kiosk.config
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.bastion.kiosk.auth.PinGate
 import com.bastion.kiosk.auth.PinHasher
+import com.bastion.kiosk.boot.AppStart
 import com.bastion.kiosk.knox.KnoxStatus
 import com.bastion.kiosk.policy.StartProblem
 import com.bastion.kiosk.schedule.KioskHours
 import com.bastion.kiosk.schedule.ScheduleHold
 import com.bastion.kiosk.schedule.ScheduleState
 import com.bastion.kiosk.schedule.SkippedStart
+import java.io.IOException
 import java.time.DayOfWeek
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "bastion")
+/**
+ * A damaged file becomes an empty one: no settings, no PIN, kiosk off. Otherwise every read throws
+ * and neither the PIN nor recovery works (001 research R10). `KioskController.onAppStart` lifts the
+ * policies that were on.
+ */
+internal val emptyWhenDamaged = ReplaceFileCorruptionHandler { emptyPreferences() }
+
+private val Context.dataStore: DataStore<Preferences> by
+    preferencesDataStore(name = "bastion", corruptionHandler = emptyWhenDamaged)
 
 /** All Bastion data in one Preferences DataStore (data-model.md). */
-class KioskConfigStore(private val context: Context) {
-    private val ds get() = context.dataStore
+class KioskConfigStore internal constructor(private val ds: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.dataStore)
+
+    /** When kiosk was turned off, if that couldn't be written; null once a later write works. */
+    private val unsavedOff = MutableStateFlow<Long?>(null)
+
+    /** The hold of a manual switch, or its end, if that couldn't be written; null once a later write works. */
+    private val unsavedHold = MutableStateFlow<UnsavedHold?>(null)
+    private class UnsavedHold(val hold: ScheduleHold?)
 
     val config: Flow<KioskConfig> = ds.data.map { it.toConfig() }
-    val state: Flow<KioskState> = ds.data.map { it.toState() }
+    val state: Flow<KioskState> = combine(ds.data, unsavedOff) { p, off ->
+        p.toState().let { if (off == null) it else it.copy(active = false, changedAt = off) }
+    }
     val knoxLicense: Flow<KnoxLicense> = ds.data.map { it.toKnox() }
     val hasPin: Flow<Boolean> = ds.data.map { it[K.PIN_HASH] != null }
     val updateState: Flow<UpdateState> = ds.data.map { it.toUpdateState() }
     /** 009 kiosk hours hold and skipped start; never part of [exportBundle] (FR-022). */
-    val scheduleState: Flow<ScheduleState> = ds.data.map { it.toScheduleState() }
+    val scheduleState: Flow<ScheduleState> = combine(ds.data, unsavedHold) { p, unsaved ->
+        p.toScheduleState().let { if (unsaved == null) it else it.copy(hold = unsaved.hold) }
+    }
 
     suspend fun config(): KioskConfig = config.first()
     suspend fun state(): KioskState = state.first()
@@ -43,26 +72,59 @@ class KioskConfigStore(private val context: Context) {
         ds.edit { p -> p.putConfig(transform(p.toConfig())) }
     }
 
-    /** Awaited before any policy change so "restore previous" sees the last state (FR-011). */
-    suspend fun setActive(active: Boolean, now: Long = System.currentTimeMillis()) {
+    /**
+     * Awaited before any policy change so "restore previous" sees the last state (FR-011). Returns
+     * whether kiosk may go to [active]; a write that fails, as on full storage, never throws.
+     *
+     * Off is always accepted: if it can't be saved, [state] says off from memory, so nothing locks
+     * the device again while Bastion's process lives. On is refused unless the file already says on,
+     * as at boot: after a restart nothing would know that kiosk was running.
+     */
+    suspend fun setActive(active: Boolean, now: Long = System.currentTimeMillis()): Boolean {
+        if (writeActive(active, now) || writeActive(active, now) || savedActive() == active) {
+            unsavedOff.value = null
+            return true
+        }
+        if (!active) unsavedOff.value = now
+        return !active
+    }
+
+    private suspend fun writeActive(active: Boolean, now: Long): Boolean = try {
         ds.edit {
             it[K.ACTIVE] = active
             it[K.CHANGED_AT] = now
         }
+        true
+    } catch (e: IOException) {
+        Log.w(TAG, "active=$active not saved", e)
+        false
+    }
+
+    /** What the file says, or null when it can't be read. */
+    private suspend fun savedActive(): Boolean? = try {
+        ds.data.first().toState().active
+    } catch (e: IOException) {
+        Log.w(TAG, "state not readable", e)
+        null
     }
 
     suspend fun setPreviousLauncher(component: String?) {
         ds.edit { if (component == null) it.remove(K.PREV_LAUNCHER) else it[K.PREV_LAUNCHER] = component }
     }
 
-    suspend fun handledBootCount(): Int = ds.data.first()[K.HANDLED_BOOT] ?: -1
+    /** The last boot whose decision was made, or [AppStart.NEVER]. */
+    suspend fun handledBootCount(): Int = ds.data.first()[K.HANDLED_BOOT] ?: AppStart.NEVER
     suspend fun setHandledBootCount(count: Int) { ds.edit { it[K.HANDLED_BOOT] = count } }
+
+    /** Apps whose permissions a kiosk plan granted and hasn't released yet; never exported. */
+    suspend fun grantedApps(): Set<String> = ds.data.first()[K.GRANTED_APPS].orEmpty()
+    suspend fun setGrantedApps(apps: Set<String>) { ds.edit { it[K.GRANTED_APPS] = apps } }
 
     // --- Admin credential (data-model.md AdminCredential) ---
 
     suspend fun setPin(pin: String) {
         require(PinGate.isValidPin(pin))
-        val h = PinHasher.hash(pin)
+        val h = withContext(Dispatchers.Default) { PinHasher.hash(pin) } // slow on purpose
         ds.edit {
             it[K.PIN_HASH] = h.hash
             it[K.PIN_SALT] = h.salt
@@ -149,14 +211,24 @@ class KioskConfigStore(private val context: Context) {
 
     suspend fun scheduleState(): ScheduleState = scheduleState.first()
 
+    /**
+     * A failed write never throws: [scheduleState] then has the hold from memory, so kiosk hours
+     * don't undo a manual switch while Bastion's process lives.
+     */
     suspend fun setScheduleHold(hold: ScheduleHold?) {
-        ds.edit {
-            if (hold == null) {
-                it.remove(K.S_HOLD_ACTIVE); it.remove(K.S_HOLD_UNTIL)
-            } else {
-                it[K.S_HOLD_ACTIVE] = hold.active
-                it[K.S_HOLD_UNTIL] = hold.until
+        unsavedHold.value = try {
+            ds.edit {
+                if (hold == null) {
+                    it.remove(K.S_HOLD_ACTIVE); it.remove(K.S_HOLD_UNTIL)
+                } else {
+                    it[K.S_HOLD_ACTIVE] = hold.active
+                    it[K.S_HOLD_UNTIL] = hold.until
+                }
             }
+            null
+        } catch (e: IOException) {
+            Log.w(TAG, "hold not saved", e)
+            UnsavedHold(hold)
         }
     }
 
@@ -290,6 +362,10 @@ class KioskConfigStore(private val context: Context) {
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
+    private companion object {
+        const val TAG = "Bastion.Store"
+    }
+
     private object K {
         val MODE = stringPreferencesKey("mode")
         val APPS = stringPreferencesKey("allowed_packages")
@@ -321,6 +397,7 @@ class KioskConfigStore(private val context: Context) {
         val CHANGED_AT = longPreferencesKey("changed_at")
         val PREV_LAUNCHER = stringPreferencesKey("previous_launcher")
         val HANDLED_BOOT = intPreferencesKey("handled_boot_count")
+        val GRANTED_APPS = stringSetPreferencesKey("granted_apps")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
         val FAILED = intPreferencesKey("failed_attempts")

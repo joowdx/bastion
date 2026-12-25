@@ -3,6 +3,8 @@ package com.bastion.kiosk.ui.apps
 import com.bastion.kiosk.ui.components.BusyIndicator
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,14 +19,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,6 +39,8 @@ import com.bastion.kiosk.ui.components.BottomDialog
 import com.bastion.kiosk.ui.components.DialogButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private val RowIcon = 40.dp
 
 /** Picks one app (single-app mode) or several (multi-app mode), in a bottom dialog (FR-016). */
 @Composable
@@ -42,9 +51,11 @@ fun AppPickerDialog(
     onConfirm: (List<String>) -> Unit,
 ) {
     val context = LocalContext.current
-    val apps by produceState<List<LaunchableApp>?>(null) {
-        value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
+    val apps by produceState<List<AppEntry>?>(null) {
+        value = withContext(Dispatchers.IO) { pickerRows(loadLaunchableApps(context), selected, context.packageName) }
     }
+    val iconPx = with(LocalDensity.current) { RowIcon.roundToPx() }
+    val icons = remember { mutableStateMapOf<String, ImageBitmap>() }
     var picked by rememberSaveable { mutableStateOf(selected) }
 
     BottomDialog(
@@ -62,6 +73,11 @@ fun AppPickerDialog(
         } else {
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(list, key = { it.packageName }) { app ->
+                    if (app.info != null && app.packageName !in icons) {
+                        LaunchedEffect(app.packageName) {
+                            icons[app.packageName] = withContext(Dispatchers.IO) { loadIcon(context, app.info, iconPx) }
+                        }
+                    }
                     val on = app.packageName in picked
                     val toggle = {
                         picked = when {
@@ -82,14 +98,25 @@ fun AppPickerDialog(
                     ) {
                         if (multiSelect) Checkbox(checked = on, onCheckedChange = null)
                         else RadioButton(selected = on, onClick = null)
-                        Image(app.icon, contentDescription = null, Modifier.size(40.dp))
-                        Text(
-                            app.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Box(Modifier.size(RowIcon)) {
+                            icons[app.packageName]?.let { Image(it, contentDescription = null, Modifier.size(RowIcon)) }
+                        }
+                        Column {
+                            Text(
+                                app.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!app.installed) {
+                                Text(
+                                    "Not installed",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }

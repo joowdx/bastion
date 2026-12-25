@@ -104,7 +104,9 @@ home shows its progress and result. On Samsung devices, Auto Blocker must be off
 Admin screen → "Export configuration" saves a plain-text file (`bastion-config.txt`) with every
 setting and the hashed admin PIN; the Knox license key is never written. On the other device,
 "Import configuration" shows a summary first (including apps that are not installed there) and
-changes nothing until you confirm. Keep the file private: it carries the PIN hash.
+changes nothing until you confirm. An import never starts or stops kiosk by itself; imported
+kiosk hours take over at their next change. Exporting, and importing a file that replaces the PIN,
+ask for the current PIN when one is set. Keep the file private: it carries the PIN hash.
 
 ## Leaving kiosk mode
 
@@ -115,6 +117,8 @@ changes nothing until you confirm. Keep the file private: it carries the PIN has
   notifications also show in the shade during kiosk; lock task mode stops them from opening
   anything outside the kiosk, and quick settings stay off.
 - After 5 wrong PINs, entry is blocked for 30 s, doubling each round up to 15 minutes.
+- During kiosk the admin screen goes back to the PIN after 5 minutes without a touch.
+- Changing the admin PIN asks for the current one. If it is lost, use the recovery below.
 
 ## Kiosk hours
 

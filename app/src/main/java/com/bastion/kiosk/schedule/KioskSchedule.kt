@@ -3,6 +3,7 @@ package com.bastion.kiosk.schedule
 import com.bastion.kiosk.boot.BootAction
 import com.bastion.kiosk.boot.BootDecider
 import com.bastion.kiosk.config.KioskConfig
+import com.bastion.kiosk.config.orOnIoError
 import com.bastion.kiosk.exit.ExitNotifier
 import com.bastion.kiosk.policy.StartProblem
 import com.bastion.kiosk.policy.SwitchSource
@@ -21,7 +22,7 @@ interface KioskSwitcher {
     suspend fun isDeviceOwner(): Boolean
     suspend fun startProblems(): List<StartProblem>
 
-    /** As `KioskController.start`: the problems, empty when on, or null when another switch runs. */
+    /** As `KioskController.start`: the problems, empty when on, or null when it did nothing. */
     suspend fun start(source: SwitchSource): List<StartProblem>?
     suspend fun stop(source: SwitchSource)
 }
@@ -30,6 +31,8 @@ interface KioskSwitcher {
 interface ScheduleStore {
     suspend fun config(): KioskConfig
     suspend fun scheduleState(): ScheduleState
+
+    /** A hold that can't be written is kept in memory: [scheduleState] has it either way. */
     suspend fun setHold(hold: ScheduleHold?)
     suspend fun setSkipped(skipped: SkippedStart?)
 }
@@ -51,58 +54,93 @@ class KioskSchedule(
     private val mutex = Mutex()
 
     /**
-     * Starts or stops kiosk to match the schedule, then sets the alarms. With [afterBoot] the
+     * Starts or stops kiosk to match the schedule, and sets the alarms. With [afterBoot] the
      * schedule makes the boot decision (FR-018) and the decided action is returned; a reboot
-     * cleared the alarms, so they are set again.
+     * cleared the alarms, so they are set again. With [atAppStart] a start that was already
+     * skipped in this window isn't tried again: opening Bastion to set the missing PIN must not
+     * turn kiosk on.
      */
-    suspend fun reconcile(now: Long = clock(), afterBoot: Boolean = false): BootAction? = run {
-        reconcileLocked(now, afterBoot)
+    suspend fun reconcile(
+        now: Long = clock(),
+        afterBoot: Boolean = false,
+        atAppStart: Boolean = false,
+    ): BootAction? = orOnIoError(null, TAG, "reconcile") {
+        run { reconcileLocked(now, afterBoot, atAppStart) }
     }
 
     /**
      * After a manual start or stop has run (research R8): writes a hold when it goes against the
-     * schedule and clears it otherwise, clears a skipped start on a start, then reschedules.
+     * schedule and clears it otherwise, clears a skipped start on a start, then reschedules. The
+     * store keeps a hold it can't write in memory, so no reconcile undoes the admin's choice.
      */
-    suspend fun recordManual(active: Boolean, now: Long = clock()) = run {
+    suspend fun recordManual(active: Boolean, now: Long = clock()) = orOnIoError(Unit, TAG, "hold") {
+        run {
+            val state = store.scheduleState()
+            if (active && state.skipped != null) save { store.setSkipped(null) }
+            val hold = ScheduleDecider.holdFor(store.config().kioskHours, active, at(now))
+            if (hold != state.hold) store.setHold(hold)
+            reconcileLocked(now)
+        }
+    }
+
+    /**
+     * Runs [edit], which may replace the kiosk hours (a configuration import), without letting the
+     * new hours start or stop kiosk by themselves: if they want the other state now, a hold keeps
+     * the current one until their next change, as a manual switch would. An earlier hold is
+     * replaced or cleared, since it was a choice against the hours that are gone. What [edit]
+     * throws reaches the caller, with the hold untouched. [edit] must not start or stop kiosk:
+     * a manual switch waits for this mutex.
+     */
+    suspend fun keepingState(edit: suspend () -> Unit) = run {
+        val active = switcher.isActive()
+        edit()
         val hours = store.config().kioskHours
         val state = store.scheduleState()
-        if (active && state.skipped != null) store.setSkipped(null)
-        val at = at(now)
-        val hold = if (hours.enabled && active != ScheduleCalc.inWindow(hours, at)) {
-            ScheduleCalc.nextChange(hours, at)?.let { ScheduleHold(active, it.at.toInstant().toEpochMilli()) }
-        } else null
-        if (hold != state.hold) store.setHold(hold)
-        reconcileLocked(now, afterBoot = false)
+        if (!hours.enabled) {
+            turnedOff(state)
+        } else {
+            val at = at(clock())
+            val hold = ScheduleDecider.holdFor(hours, active, at)
+            if (hold != state.hold) store.setHold(hold)
+            setChangeAlarm(hours, at)
+            setWarningAlarm(hours, hold, at)
+        }
     }
 
     /** The WARNING alarm: "Kiosk starts in 1 minute", only while kiosk is off (FR-016). */
-    suspend fun onWarning(now: Long = clock()) = run {
-        val start = upcomingStart(store.config().kioskHours, store.scheduleState().hold, at(now))
-        if (start != null && !switcher.isActive() && start - now <= WARNING_REACH) {
-            notifier.showWarning(start)
+    suspend fun onWarning(now: Long = clock()) = orOnIoError(Unit, TAG, "warning") {
+        run {
+            val start = upcomingStart(store.config().kioskHours, store.scheduleState().hold, at(now))
+            if (start != null && !switcher.isActive() && start - now <= WARNING_REACH) {
+                notifier.showWarning(start)
+            }
         }
     }
 
     private suspend fun <T> run(block: suspend () -> T): T =
         withContext(NonCancellable + io) { mutex.withLock { block() } }
 
-    private suspend fun reconcileLocked(now: Long, afterBoot: Boolean): BootAction? {
+    /** A write of the skipped start, which switching kiosk must not wait on; the next reconcile redoes it. */
+    private suspend fun save(write: suspend () -> Unit) = orOnIoError(Unit, TAG, "state", write)
+
+    private suspend fun reconcileLocked(
+        now: Long,
+        afterBoot: Boolean = false,
+        atAppStart: Boolean = false,
+    ): BootAction? {
         val config = store.config()
         val hours = config.kioskHours
-        var state = store.scheduleState()
+        val state = store.scheduleState()
         if (!hours.enabled) {
-            if (state.hold != null) store.setHold(null)
-            if (state.skipped != null) store.setSkipped(null)
-            AlarmKind.entries.forEach(alarms::cancel)
-            notifier.hideWarning()
+            turnedOff(state)
             return null
         }
         val at = at(now)
-        state.hold?.takeIf { !ScheduleDecider.holdValid(it, now) }?.let {
-            store.setHold(null)
-            state = state.copy(hold = null)
-        }
-        val desired = ScheduleDecider.desired(hours, state.hold, at) ?: return null
+        val hold = ScheduleDecider.currentHold(hours, state.hold, at)
+        if (hold != state.hold) store.setHold(hold)
+        val desired = ScheduleDecider.desired(hours, hold, at) ?: return null
+        // Before the switch: if Bastion dies during it, the next change still wakes it.
+        setChangeAlarm(hours, at)
 
         var retry = false
         var action: BootAction? = null
@@ -123,7 +161,8 @@ class KioskSchedule(
             }
         } else {
             val active = switcher.isActive()
-            if (desired && !active) retry = start(SwitchSource.SCHEDULE, now)
+            val skipped = atAppStart && ScheduleDecider.alreadySkipped(hours, state.skipped, at)
+            if (desired && !active && !skipped) retry = start(SwitchSource.SCHEDULE, now)
             if (!desired && active) {
                 switcher.stop(SwitchSource.SCHEDULE)
                 retry = switcher.isActive() // still on: another switch was running
@@ -131,30 +170,43 @@ class KioskSchedule(
         }
 
         if (retry) alarms.set(AlarmKind.RETRY, now + RETRY_DELAY) else alarms.cancel(AlarmKind.RETRY)
+        setWarningAlarm(hours, hold, at)
+        return action
+    }
 
+    /** Kiosk hours are off: nothing of theirs stays behind. */
+    private suspend fun turnedOff(state: ScheduleState) {
+        AlarmKind.entries.forEach(alarms::cancel)
+        notifier.hideWarning()
+        if (state.hold != null) store.setHold(null)
+        if (state.skipped != null) save { store.setSkipped(null) }
+    }
+
+    /** A hold always ends at the next change, so one alarm covers both. */
+    private fun setChangeAlarm(hours: KioskHours, at: ZonedDateTime) {
         val change = ScheduleCalc.nextChange(hours, at)
-        if (change == null) {
-            alarms.cancel(AlarmKind.CHANGE)
-        } else {
-            val changeAt = change.at.toInstant().toEpochMilli()
-            // A hold from an older schedule may end before the next change; wake up for it too.
-            alarms.set(AlarmKind.CHANGE, state.hold?.until?.let { minOf(it, changeAt) } ?: changeAt)
-        }
-        val start = upcomingStart(hours, state.hold, at)
+        if (change == null) alarms.cancel(AlarmKind.CHANGE)
+        else alarms.set(AlarmKind.CHANGE, change.at.toInstant().toEpochMilli())
+    }
+
+    private suspend fun setWarningAlarm(hours: KioskHours, hold: ScheduleHold?, at: ZonedDateTime) {
+        val start = upcomingStart(hours, hold, at)
         if (start != null && !switcher.isActive()) {
             alarms.set(AlarmKind.WARNING, start - WARNING_LEAD)
         } else {
             alarms.cancel(AlarmKind.WARNING)
             notifier.hideWarning()
         }
-        return action
     }
 
-    /** Starts kiosk; true when another switch was running and it must be retried. */
+    /**
+     * Starts kiosk; true when it must be retried: another switch was running, or the state couldn't
+     * be saved.
+     */
     private suspend fun start(source: SwitchSource, now: Long): Boolean {
         val problems = switcher.start(source) ?: return true
         if (problems.isEmpty()) {
-            if (store.scheduleState().skipped != null) store.setSkipped(null)
+            if (store.scheduleState().skipped != null) save { store.setSkipped(null) }
             notifier.hideWarning()
         } else {
             skip(problems, now)
@@ -164,7 +216,7 @@ class KioskSchedule(
 
     /** A scheduled start that can't happen: kiosk stays off and the admin home says why (FR-019). */
     private suspend fun skip(problems: List<StartProblem>, now: Long) {
-        store.setSkipped(SkippedStart(now, problems))
+        save { store.setSkipped(SkippedStart(now, problems)) }
         notifier.hideWarning()
     }
 
@@ -178,6 +230,7 @@ class KioskSchedule(
     private fun at(now: Long): ZonedDateTime = Instant.ofEpochMilli(now).atZone(zone())
 
     private companion object {
+        const val TAG = "Bastion.Schedule"
         const val RETRY_DELAY = 30_000L
         const val WARNING_LEAD = 60_000L
 

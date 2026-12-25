@@ -41,18 +41,21 @@ import java.time.ZoneId
 import java.util.Date
 import kotlinx.coroutines.delay
 
-/** Labels for [packages], ready on the first frame so a package name never shows first. */
+/**
+ * Labels for [packages], ready on the first frame so a package name never shows first. Read again
+ * when [missing] changes: an app installed meanwhile has a name now.
+ */
 @Composable
-fun rememberAppLabels(packages: List<String>): (String) -> String {
+fun rememberAppLabels(packages: List<String>, missing: List<String> = emptyList()): (String) -> String {
     val context = LocalContext.current
-    val labels = remember(packages) { packages.associateWith { AppLabels.get(context, it) } }
+    val labels = remember(packages, missing) { packages.associateWith { AppLabels.get(context, it) } }
     return { labels[it] ?: AppLabels.get(context, it) }
 }
 
 /** The inputs every category summary is built from, with the update check's result. */
 @Composable
 fun rememberSummaryInput(ui: AdminUi): SummaryInput {
-    val label = rememberAppLabels(ui.config.allowedPackages)
+    val label = rememberAppLabels(ui.config.allowedPackages, ui.missingApps)
     val installed = AppVersion.installed()
     val offered = ui.update.latestVersion?.let(AppVersion::parse)?.takeIf { AppVersion.isNewer(it, installed) }
     val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
@@ -128,6 +131,9 @@ fun AdminHome(
                 if (StartProblem.NO_APPS in problems) {
                     WarningRow(StartProblem.NO_APPS.message(), onClick = { onOpen(AdminCategory.KIOSK) })
                 }
+                AppsText.missingWarning(ui.missingApps, input.appLabel)?.let {
+                    WarningRow(it, onClick = { onOpen(AdminCategory.KIOSK) })
+                }
                 if (appControl is HomeAppControl.Warning) {
                     WarningRow(appControl.text, onClick = { onOpen(appControl.opens) })
                 }
@@ -139,7 +145,8 @@ fun AdminHome(
                     comboNeeded = comboNeeded,
                     comboOn = ui.comboOn,
                     onOpenExit = { onOpen(AdminCategory.KIOSK) },
-                    onOpenAccessibility = actions::openAccessibility,
+                    // Lock task blocks Android Settings; the row still opens the Kiosk page, which says so.
+                    onOpenAccessibility = if (ui.state.active) null else actions::openAccessibility,
                     shadeOn = OnDeviceExit.SHADE in ui.onDeviceExits,
                 )
             }

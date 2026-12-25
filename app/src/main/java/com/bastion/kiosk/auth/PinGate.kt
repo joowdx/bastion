@@ -19,8 +19,12 @@ object PinGate {
 
     fun isValidPin(pin: String): Boolean = pin.length in 4..8 && pin.all { it in '0'..'9' }
 
+    /**
+     * The end of the running lockout. One further away than its round could have set means the clock
+     * went back; it is ignored, or a wrong clock could refuse the right PIN for years (001 R6).
+     */
     fun lockedUntil(attempts: Attempts, now: Long): Long? =
-        attempts.lockoutUntil.takeIf { it > now }
+        attempts.lockoutUntil.takeIf { it > now && it - now <= lockoutFor(attempts.failed / MAX_ATTEMPTS) }
 
     /** Returns the result of one attempt and the attempts state to store. */
     fun attempt(attempts: Attempts, correct: Boolean, now: Long): Pair<Result, Attempts> {

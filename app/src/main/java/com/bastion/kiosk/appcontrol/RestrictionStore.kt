@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.bastion.kiosk.config.emptyWhenDamaged
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -69,7 +70,9 @@ interface RestrictionStore {
     suspend fun clearFailure() = saveStatus(status().copy(failure = null))
 }
 
-private val Context.appControlStore: DataStore<Preferences> by preferencesDataStore(name = "bastion_app_control")
+/** A damaged file can't say which apps to restore either way; an empty one lets app control run again. */
+private val Context.appControlStore: DataStore<Preferences> by
+    preferencesDataStore(name = "bastion_app_control", corruptionHandler = emptyWhenDamaged)
 
 /** [RestrictionStore] in the `bastion_app_control` DataStore. */
 class DataStoreRestrictionStore(context: Context) : RestrictionStore {

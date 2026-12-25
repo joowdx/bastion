@@ -4,9 +4,11 @@ import com.bastion.kiosk.ui.components.BusyIndicator
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -31,31 +33,40 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.bastion.kiosk.BastionApp
+import com.bastion.kiosk.boot.BootAction
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskMode
-import com.bastion.kiosk.exit.OnDeviceExit
+import com.bastion.kiosk.config.untilReadable
+import com.bastion.kiosk.exit.ComboKeyService
+import com.bastion.kiosk.exit.OnDeviceExits
 import com.bastion.kiosk.policy.AppExits
 import com.bastion.kiosk.policy.RelaunchTracker
 import com.bastion.kiosk.ui.apps.LaunchableApp
-import com.bastion.kiosk.ui.apps.loadApps
+import com.bastion.kiosk.ui.apps.GridApps
 import com.bastion.kiosk.ui.components.RookMark
 import com.bastion.kiosk.ui.theme.BastionShapes
 import com.bastion.kiosk.ui.theme.BastionTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.ImageBitmap
@@ -72,10 +83,10 @@ import com.bastion.kiosk.ui.components.DarkPreviews
 class KioskHomeActivity : ComponentActivity() {
     private val app by lazy { BastionApp.from(this) }
     private val tracker = RelaunchTracker()
-    private val exits by lazy { AppExits(this) }
+    private val appExits by lazy { AppExits(this) }
     private var config by mutableStateOf<KioskConfig?>(null)
-    private val fallbackState = mutableStateOf<String?>(null)
-    private var fallback: String?
+    private val fallbackState = mutableStateOf<Fallback?>(null)
+    private var fallback: Fallback?
         get() = fallbackState.value
         set(value) {
             fallbackState.value = value
@@ -87,34 +98,62 @@ class KioskHomeActivity : ComponentActivity() {
     private var pendingLaunch: Job? = null
     /** 009 research R1: Home (allowed with the shade exit) came here; the next resume isn't an app exit. */
     private var homePressed = false
+    /** Between onResume and onPause: nothing may open the pinned app over the PIN or admin screen. */
+    private var resumed = false
+    /** Goes up when the grid's apps may have changed, so the grid loads them again. */
+    private var appsVersion by mutableIntStateOf(0)
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.data?.schemeSpecificPart !in config?.allowedPackages.orEmpty()) return
+            appsVersion++
+            recheckFallback()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        fallbackShowing = false
+        // A rotation must not clear "stopped several times" (001 FR-016a).
+        fallback = savedInstanceState?.savedFallback()
+        // For the whole life of the screen: a change behind the PIN or another app counts too.
+        ContextCompat.registerReceiver(this, packageReceiver, PACKAGE_CHANGES, ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent {
             BastionTheme {
                 Surface(Modifier.fillMaxSize()) {
                     val c = config
-                    val message = fallback
+                    val shown = fallback
                     when {
                         c == null -> Unit
-                        message != null -> FallbackScreen(
-                            message = message,
+                        shown != null -> FallbackScreen(
+                            message = shown.message,
                             onRetry = { retry() },
                             onAdmin = { SessionPinActivity.open(this) },
                         )
-                        c.mode == KioskMode.MULTI_APP -> AppGrid(c.allowedPackages) { launch(it) }
+                        c.mode == KioskMode.MULTI_APP ->
+                            AppGrid(c.allowedPackages, appsVersion, onReload = { appsVersion++ }) { launch(it) }
                         else -> StartingScreen { SessionPinActivity.open(this) }
                     }
                 }
             }
         }
-        lifecycleScope.launch {
-            app.store.config.collect {
+        lifecycleScope.launch(app.storageErrors) {
+            app.store.config.untilReadable("Bastion.Home").collect {
                 config = it
                 applyKioskWindow(it.fullScreen, it.hardening.keepScreenOn)
+                recheckFallback()
             }
         }
+        lifecycleScope.launch(app.storageErrors) { exitsChanged.collect { recheckFallback() } }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        fallback?.let {
+            outState.putStringArray(FALLBACK, arrayOf(it.cause.name, it.pinned, it.message))
+        }
+    }
+
+    private fun Bundle.savedFallback(): Fallback? = getStringArray(FALLBACK)?.let { (cause, pinned, message) ->
+        Fallback(FallbackCause.valueOf(cause), pinned, message)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -125,8 +164,17 @@ class KioskHomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        lifecycleScope.launch {
-            app.controller.handleBootIfNeeded()
+        resumed = true
+        lifecycleScope.launch(app.storageErrors) {
+            val boot = app.controller.handleBootIfNeeded()
+            if (isFinishing || isDestroyed) return@launch
+            if (boot == BootAction.OPEN_ADMIN) {
+                // The admin screen is already open; the normal launcher would cover it.
+                finish()
+                return@launch
+            }
+            // Back here, so no file picker is open any more (002 research R8).
+            if (app.controller.filePickerPackage() != null) app.controller.allowFilePicker(null)
             val state = app.store.state()
             if (!state.active) {
                 forwardHome(state.previousLauncher)
@@ -134,14 +182,44 @@ class KioskHomeActivity : ComponentActivity() {
             }
             holdLockTask()
             val c = app.store.config()
-            if (c.mode == KioskMode.SINGLE_APP && fallback == null) onSingleAppResume(c)
+            if (fallback != null) clearFallbackIfFixed(c) else if (c.mode == KioskMode.SINGLE_APP) onSingleAppResume(c)
         }
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         pendingLaunch?.cancel()
     }
+
+    override fun onDestroy() {
+        unregisterReceiver(packageReceiver)
+        super.onDestroy()
+    }
+
+    /** A package, the config or an on-device exit changed: the fallback's cause may be gone. */
+    private fun recheckFallback() {
+        if (!resumed || fallback == null) return
+        lifecycleScope.launch(app.storageErrors) {
+            if (app.store.state().active) clearFallbackIfFixed(app.store.config())
+        }
+    }
+
+    private suspend fun clearFallbackIfFixed(c: KioskConfig) {
+        val exits = app.controller.onDeviceExits(c)
+        val shown = fallback ?: return
+        if (!resumed) return
+        val pinned = c.cleanPackages(packageName).firstOrNull()
+        val launchable = pinned != null && packageManager.getLaunchIntentForPackage(pinned) != null
+        when {
+            shown.clears(c.mode, pinned, launchable, exits) -> retry()
+            shown.cause == FallbackCause.NO_EXIT -> fallback = noExit(c, pinned) // the reason may differ now
+        }
+    }
+
+    private fun noExit(c: KioskConfig, pinned: String?) = Fallback(
+        FallbackCause.NO_EXIT, pinned, Fallback.noExitText(c.shadeExit, ComboKeyService.isTurnedOn(this)),
+    )
 
     private fun holdLockTask() {
         val am = getSystemService(ActivityManager::class.java)
@@ -158,34 +236,35 @@ class KioskHomeActivity : ComponentActivity() {
      * relaunches it without counting as a failure (009 research R1).
      */
     private suspend fun onSingleAppResume(c: KioskConfig) {
+        val exits = app.controller.onDeviceExits(c)
+        if (!resumed) return // the PIN screen opened meanwhile; the next resume decides again
         val home = homePressed
         homePressed = false
-        val exitLost = intent.getBooleanExtra(EXTRA_EXIT_LOST, false)
-        intent.removeExtra(EXTRA_EXIT_LOST)
-        // 009 FR-009: the fallback only when no on-device exit is left. The flag comes from the
-        // combo's unbind, when the setting may still list the service.
-        val onDevice = app.controller.onDeviceExits(c).let { if (exitLost) it - OnDeviceExit.COMBO else it }
-        if (onDevice.isEmpty()) {
-            fallback = lostExitMessage(shadeExitOn = c.shadeExit)
+        val pkg = c.cleanPackages(packageName).firstOrNull()
+        // 009 FR-009: the fallback only when no on-device exit is left.
+        if (!OnDeviceExits.enough(c.mode, exits)) {
+            fallback = noExit(c, pkg)
             return
         }
-        val pkg = c.cleanPackages(packageName).firstOrNull() ?: run {
-            fallback = "No app is pinned. Open the admin screen to choose one."
+        if (pkg == null) {
+            fallback = Fallback(FallbackCause.NO_APP, null, "No app is pinned. Open the admin screen to choose one.")
             return
         }
         val endedAt = SystemClock.elapsedRealtime()
         pendingLaunch?.cancel()
-        pendingLaunch = lifecycleScope.launch {
+        pendingLaunch = lifecycleScope.launch(app.storageErrors) {
             if (launchedPinned && !home) {
                 // The delay also gives Android time to write the crash record.
                 delay(RELAUNCH_DELAY_MS)
-                val crashed = withContext(Dispatchers.IO) { exits.crashedSince(pkg, launchedAtWall) }
+                val crashed = withContext(Dispatchers.IO) { appExits.crashedSince(pkg, launchedAtWall) }
                 if (!tracker.onAppEnded(endedAt, launchedAt, crashed)) {
-                    fallback = "The app stopped several times in a row."
+                    fallback = Fallback(FallbackCause.KEEPS_STOPPING, pkg, "The app stopped several times in a row.")
                     return@launch
                 }
             }
-            if (!launchPinned(pkg)) fallback = "The pinned app is not installed."
+            if (!launchPinned(pkg)) {
+                fallback = Fallback(FallbackCause.CANT_OPEN, pkg, "The pinned app is not installed.")
+            }
         }
     }
 
@@ -211,7 +290,10 @@ class KioskHomeActivity : ComponentActivity() {
         tracker.reset()
         launchedPinned = false
         fallback = null
-        lifecycleScope.launch { config?.let { onSingleAppResume(it) } }
+        lifecycleScope.launch(app.storageErrors) {
+            val c = app.store.config()
+            if (c.mode == KioskMode.SINGLE_APP) onSingleAppResume(c)
+        }
     }
 
     private fun launch(pkg: String): Boolean {
@@ -242,27 +324,30 @@ class KioskHomeActivity : ComponentActivity() {
 
     companion object {
         private const val RELAUNCH_DELAY_MS = 500L
-        private const val CORNER_TAPS = "Tap the top-left corner 5 times to open the admin PIN."
+        private const val FALLBACK = "fallback"
 
-        /** Says which on-device exit stopped and names the corner taps on this screen (009 FR-009). */
-        private fun lostExitMessage(shadeExitOn: Boolean): String =
-            if (shadeExitOn) {
-                "Exit from the notification shade stopped working. $CORNER_TAPS"
-            } else {
-                "The exit key combo stopped working. $CORNER_TAPS"
-            }
+        private val PACKAGE_CHANGES get() = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addDataScheme("package")
+        }
 
-        private const val EXTRA_EXIT_LOST = "exit_lost"
+        private val exitsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-        /** True while the fallback screen shows; [KioskReturn] then just finishes the session screen. */
+        /** An on-device exit may work again (001 FR-008b, 009 FR-009). */
+        fun onExitsChanged() {
+            exitsChanged.tryEmit(Unit)
+        }
+
+        /** True while the fallback screen shows; [KioskReturn] then comes back here. */
         @Volatile var fallbackShowing = false
             private set
 
-        /** [exitLost]: the last on-device exit stopped working (001 FR-008b, 009 FR-009). */
-        fun open(context: Context, exitLost: Boolean = false) {
+        fun open(context: Context) {
             context.startActivity(
                 Intent(context, KioskHomeActivity::class.java)
-                    .putExtra(EXTRA_EXIT_LOST, exitLost)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             )
         }
@@ -280,7 +365,7 @@ private fun StartingScreen(onAdmin: () -> Unit) {
             RookMark(size = 72.dp, contentDescription = "Bastion is starting")
             BusyIndicator("Starting…", Modifier.padding(top = 24.dp))
         }
-        CornerTaps(Modifier.align(Alignment.TopStart), onTriggered = onAdmin)
+        CornerTaps(Modifier.align(AbsoluteAlignment.TopLeft), onTriggered = onAdmin)
     }
 }
 
@@ -289,16 +374,28 @@ private fun StartingScreen(onAdmin: () -> Unit) {
  * corner stays clear for [CornerTaps] (FR-026).
  */
 @Composable
-private fun AppGrid(packages: List<String>, onLaunch: (String) -> Unit) {
+private fun AppGrid(packages: List<String>, version: Int, onReload: () -> Unit, onLaunch: (String) -> Unit) {
     val context = LocalContext.current
-    val apps by produceState<List<LaunchableApp>?>(null, packages) {
-        value = withContext(Dispatchers.IO) { loadApps(context, packages) }
+    val iconPx = with(LocalDensity.current) { GridIcon.roundToPx() }
+    val apps by produceState(remember { GridApps.startWith(packages) }, packages, version, iconPx) {
+        value = withContext(Dispatchers.IO) { GridApps.load(context, packages, iconPx) }
     }
-    AppGridContent(apps, onLaunch) { SessionPinActivity.open(context) }
+    AppGridContent(apps, onReload, onLaunch) { SessionPinActivity.open(context) }
 }
 
+private val GridIcon = 72.dp
+
 @Composable
-private fun AppGridContent(apps: List<LaunchableApp>?, onLaunch: (String) -> Unit, onAdmin: () -> Unit) {
+private fun AppGridContent(
+    apps: List<LaunchableApp>?,
+    onReload: () -> Unit,
+    onLaunch: (String) -> Unit,
+    onAdmin: () -> Unit,
+) {
+    if (apps?.isEmpty() == true) {
+        FallbackScreen("None of the allowed apps is installed. Open the admin screen to choose others.", onReload, onAdmin)
+        return
+    }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val list = apps
         if (list == null) {
@@ -319,7 +416,7 @@ private fun AppGridContent(apps: List<LaunchableApp>?, onLaunch: (String) -> Uni
                             .padding(vertical = 12.dp, horizontal = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Image(a.icon, contentDescription = null, Modifier.size(72.dp))
+                        Image(a.icon, contentDescription = null, Modifier.size(GridIcon))
                         Text(
                             a.label,
                             style = MaterialTheme.typography.bodyLarge,
@@ -333,7 +430,7 @@ private fun AppGridContent(apps: List<LaunchableApp>?, onLaunch: (String) -> Uni
                 }
             }
         }
-        CornerTaps(Modifier.align(Alignment.TopStart), onTriggered = onAdmin)
+        CornerTaps(Modifier.align(AbsoluteAlignment.TopLeft), onTriggered = onAdmin)
     }
 }
 
@@ -342,10 +439,10 @@ private fun previewApps() = listOf("Menu", "Payments", "Loyalty card", "A very l
 }
 
 @DarkPreviews @Composable
-private fun GridDark() = PreviewTheme(true) { AppGridContent(previewApps(), {}, {}) }
+private fun GridDark() = PreviewTheme(true) { AppGridContent(previewApps(), {}, {}, {}) }
 
 @LightPreview @Composable
-private fun GridLight() = PreviewTheme(false) { AppGridContent(previewApps(), {}, {}) }
+private fun GridLight() = PreviewTheme(false) { AppGridContent(previewApps(), {}, {}, {}) }
 
 @DarkPreviews @Composable
 private fun StartingDark() = PreviewTheme(true) { StartingScreen {} }

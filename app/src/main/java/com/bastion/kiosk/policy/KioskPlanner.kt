@@ -15,6 +15,9 @@ class KioskPlanner(
     /**
      * [extraPackages] are let into lock task only while kiosk runs, e.g. the system file picker
      * while the admin exports or imports a configuration (002 research R8).
+     *
+     * [previouslyGranted] are the apps an earlier plan granted permissions to; those this plan
+     * doesn't grant are released, so an app taken off the list doesn't keep locked permissions.
      */
     fun plan(
         config: KioskConfig,
@@ -22,9 +25,13 @@ class KioskPlanner(
         knoxReady: Boolean = false,
         extraPackages: List<String> = emptyList(),
         previousLauncher: String? = null,
+        previouslyGranted: Set<String> = emptySet(),
     ): PolicyPlan {
         val managed = managedRestrictions(config)
         val always = alwaysRestrictions(config)
+        val apps = config.cleanPackages(selfPackage)
+        val granted = apps.takeIf { active && config.hardening.grantAppPermissions }.orEmpty()
+        val released = (apps + previouslyGranted).distinct() - granted.toSet() - selfPackage
 
         if (!active) {
             return PolicyPlan(
@@ -41,14 +48,13 @@ class KioskPlanner(
                     '/' in it && it.substringBefore('/').let { pkg -> pkg.isNotEmpty() && pkg != selfPackage }
                 },
                 knox = KnoxPlan(),
-                permissionsReleased = config.cleanPackages(selfPackage),
+                permissionsReleased = released,
             )
         }
 
         val on = managed + always
-        val apps = config.cleanPackages(selfPackage)
         return PolicyPlan(
-            lockTaskPackages = (listOf(selfPackage) + config.cleanPackages(selfPackage) + extraPackages)
+            lockTaskPackages = (listOf(selfPackage) + apps + extraPackages)
                 .filter { it.isNotBlank() }
                 .distinct(),
             lockTaskFeatures = features(config),
@@ -58,8 +64,8 @@ class KioskPlanner(
             cameraDisabled = config.hardening.disableCamera,
             stayOnWhilePluggedIn = config.hardening.keepScreenOn,
             bastionIsHome = true,
-            permissionsGranted = apps.takeIf { config.hardening.grantAppPermissions }.orEmpty(),
-            permissionsReleased = apps.takeUnless { config.hardening.grantAppPermissions }.orEmpty(),
+            permissionsGranted = granted,
+            permissionsReleased = released,
             grants = selfGrants(config),
             knox = if (knoxReady) {
                 KnoxPlan(

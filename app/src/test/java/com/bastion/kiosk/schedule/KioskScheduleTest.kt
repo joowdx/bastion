@@ -5,7 +5,7 @@ import com.bastion.kiosk.config.BootBehavior
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.exit.FakeExitNotifier
 import com.bastion.kiosk.policy.StartProblem
-import com.bastion.kiosk.policy.SwitchSource
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -34,33 +34,12 @@ class KioskScheduleTest {
         override suspend fun setSkipped(skipped: SkippedStart?) { state = state.copy(skipped = skipped) }
     }
 
-    private class FakeSwitcher(var active: Boolean = false) : KioskSwitcher {
-        val calls = mutableListOf<String>()
-        var problems: List<StartProblem> = emptyList()
-        var busy = false
-        var owner = true
-
-        override suspend fun isActive() = active
-        override suspend fun isDeviceOwner() = owner
-        override suspend fun startProblems() = problems
-        override suspend fun start(source: SwitchSource): List<StartProblem>? {
-            calls += "start:$source"
-            if (busy) return null
-            if (problems.isEmpty()) active = true
-            return problems
-        }
-        override suspend fun stop(source: SwitchSource) {
-            calls += "stop:$source"
-            if (!busy) active = false
-        }
-    }
-
-    private class Rig(hours: KioskHours = KioskHours(enabled = true), active: Boolean = false) {
+    private class Rig(hours: KioskHours = KioskHours(enabled = true), active: Boolean = false, now: Long = 0) {
         val store = FakeStore(KioskConfig(kioskHours = hours))
         val switcher = FakeSwitcher(active)
         val alarms = FakeAlarmScheduler()
         val notifier = FakeExitNotifier()
-        val schedule = KioskSchedule(store, switcher, alarms, notifier, Dispatchers.Unconfined, zone = { ZoneId.of("UTC") })
+        val schedule = KioskSchedule(store, switcher, alarms, notifier, Dispatchers.Unconfined, { ZoneId.of("UTC") }, { now })
     }
 
     @Test fun `starts when desired on and off`() = runTest {
@@ -288,11 +267,108 @@ class KioskScheduleTest {
         assertNull(r.notifier.warningAt)
     }
 
-    @Test fun `the change alarm never lands after the hold ends`() = runTest {
-        // A hold from an older schedule that ends before the current next change.
+    @Test fun `editing the hours moves a hold's end to the new next change`() = runTest {
+        // Stopped by hand at 10:00 under hours that ended at 12:00; they end at 18:00 now.
         val r = Rig()
         r.store.state = ScheduleState(hold = ScheduleHold(active = false, until = mon(12)))
         r.schedule.reconcile(mon(10))
+        assertEquals(ScheduleHold(active = false, until = mon(18)), r.store.state.hold)
+        assertEquals(mon(18), r.alarms.alarms[AlarmKind.CHANGE])
+        r.schedule.reconcile(mon(12))
+        assertTrue(r.switcher.calls.isEmpty())
+    }
+
+    @Test fun `an expired hold is dropped, not moved`() = runTest {
+        val r = Rig()
+        r.store.state = ScheduleState(hold = ScheduleHold(active = false, until = mon(9)))
+        r.schedule.reconcile(mon(10))
+        assertNull(r.store.state.hold)
+        assertEquals(listOf("start:SCHEDULE"), r.switcher.calls)
+    }
+
+    @Test fun `the change alarm is set before the switch`() = runTest {
+        val r = Rig(active = true)
+        r.switcher.onSwitch = { error("killed mid-stop") }
+        runCatching { r.schedule.reconcile(mon(20)) }
+        assertEquals(mon(8, plusDays = 1), r.alarms.alarms[AlarmKind.CHANGE])
+    }
+
+    // --- App start (research R7) ---
+
+    @Test fun `an app start makes up for a stop missed while the process was dead`() = runTest {
+        val r = Rig(active = true)
+        r.schedule.reconcile(mon(20), atAppStart = true)
+        assertEquals(listOf("stop:SCHEDULE"), r.switcher.calls)
+        assertEquals(mon(8, plusDays = 1), r.alarms.alarms[AlarmKind.CHANGE])
+    }
+
+    @Test fun `an app start makes up for a missed start but not for a skipped one`() = runTest {
+        val missed = Rig()
+        missed.schedule.reconcile(mon(9), atAppStart = true)
+        assertEquals(listOf("start:SCHEDULE"), missed.switcher.calls)
+
+        val skipped = Rig()
+        skipped.store.state = ScheduleState(skipped = SkippedStart(mon(8), listOf(StartProblem.NO_PIN)))
+        skipped.schedule.reconcile(mon(9), atAppStart = true)
+        assertTrue(skipped.switcher.calls.isEmpty())
+        assertEquals(mon(18), skipped.alarms.alarms[AlarmKind.CHANGE])
+
+        // Yesterday's skip says nothing about today's start.
+        skipped.schedule.reconcile(mon(9, plusDays = 1), atAppStart = true)
+        assertEquals(listOf("start:SCHEDULE"), skipped.switcher.calls)
+    }
+
+    // --- keepingState: importing a configuration ---
+
+    private fun Rig.importing(hours: KioskHours): suspend () -> Unit =
+        { store.config = store.config.copy(kioskHours = hours) }
+
+    @Test fun `imported hours that want kiosk on now don't start it`() = runTest {
+        val r = Rig(hours = KioskHours(enabled = false), now = mon(10))
+        r.schedule.keepingState(r.importing(KioskHours(enabled = true)))
+        assertEquals(ScheduleHold(active = false, until = mon(18)), r.store.state.hold)
+        assertEquals(mon(18), r.alarms.alarms[AlarmKind.CHANGE])
+
+        r.schedule.reconcile() // the hours collector, which sees the new hours right after
+        assertTrue(r.switcher.calls.isEmpty())
+        r.schedule.reconcile(mon(8, plusDays = 1))
+        assertEquals(listOf("start:SCHEDULE"), r.switcher.calls)
+    }
+
+    @Test fun `imported hours that want kiosk off now don't stop it`() = runTest {
+        val r = Rig(hours = KioskHours(enabled = false), active = true, now = mon(20))
+        r.schedule.keepingState(r.importing(KioskHours(enabled = true)))
+        assertEquals(ScheduleHold(active = true, until = mon(8, plusDays = 1)), r.store.state.hold)
+        r.schedule.reconcile()
+        assertTrue(r.switcher.calls.isEmpty())
+        assertNull(r.alarms.alarms[AlarmKind.WARNING]) // kiosk is on already
+    }
+
+    @Test fun `imported hours that are off leave no hold and no alarm`() = runTest {
+        val r = Rig(active = false, now = mon(10))
+        r.schedule.recordManual(active = false)
+        r.schedule.keepingState(r.importing(KioskHours(enabled = false)))
+        assertEquals(ScheduleState(), r.store.state)
+        assertTrue(r.alarms.alarms.isEmpty())
+        assertTrue(r.switcher.calls.isEmpty())
+    }
+
+    @Test fun `imported hours that agree need no hold and clear an earlier one`() = runTest {
+        val r = Rig(active = false, now = mon(10))
+        r.schedule.recordManual(active = false)
+        r.schedule.keepingState(r.importing(KioskHours(enabled = true, start = 12 * 60, end = 18 * 60)))
+        assertNull(r.store.state.hold)
         assertEquals(mon(12), r.alarms.alarms[AlarmKind.CHANGE])
+        assertEquals(mon(12) - minute, r.alarms.alarms[AlarmKind.WARNING])
+        assertTrue(r.switcher.calls.isEmpty())
+    }
+
+    @Test fun `an import that fails reaches the caller and changes nothing`() = runTest {
+        val r = Rig(active = false, now = mon(10))
+        r.schedule.recordManual(active = false)
+        val before = r.store.state
+        val e = runCatching { r.schedule.keepingState { throw IOException("full") } }.exceptionOrNull()
+        assertTrue(e is IOException)
+        assertEquals(before, r.store.state)
     }
 }

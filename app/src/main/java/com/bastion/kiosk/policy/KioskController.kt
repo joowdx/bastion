@@ -9,10 +9,14 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.bastion.kiosk.appcontrol.AppControl
+import com.bastion.kiosk.boot.AppStart
+import com.bastion.kiosk.boot.AppStartAction
+import com.bastion.kiosk.auth.AdminSession
 import com.bastion.kiosk.boot.BootAction
 import com.bastion.kiosk.boot.BootDecider
 import com.bastion.kiosk.config.KioskConfig
 import com.bastion.kiosk.config.KioskConfigStore
+import com.bastion.kiosk.config.orOnIoError
 import com.bastion.kiosk.exit.ComboKeyService
 import com.bastion.kiosk.exit.ExitNotice
 import com.bastion.kiosk.exit.ExitNotifier
@@ -27,7 +31,9 @@ import com.bastion.kiosk.update.UpdatePolicy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -69,6 +75,14 @@ class KioskController(
 
     /** Package let into lock task while the admin uses the file picker (002 research R8). */
     @Volatile private var filePicker: String? = null
+
+    /** The boot decided in this process, in case the stored count couldn't be written. */
+    private var handledBoot: Int? = null
+
+    private val _removingOwner = MutableStateFlow(false)
+
+    /** True while [removeDeviceOwner] runs, whichever screen started it. */
+    val removingOwner: StateFlow<Boolean> = _removingOwner.asStateFlow()
 
     fun isDeviceOwner() = policy.isDeviceOwner()
 
@@ -114,7 +128,8 @@ class KioskController(
 
     /**
      * Returns the problems that stopped it, an empty list when kiosk is now running, or null when
-     * another start or stop is already running and this call did nothing (contracts/kiosk-switch.md).
+     * this call did nothing: another start or stop is running, or the new state couldn't be saved
+     * (contracts/kiosk-switch.md).
      */
     suspend fun start(source: SwitchSource = SwitchSource.MANUAL): List<StartProblem>? {
         if (!gate.tryBegin(KioskSwitch.STARTING)) {
@@ -131,11 +146,17 @@ class KioskController(
                     if (problems.isNotEmpty()) return@withLock problems
                     // 006 T031 (research R7): quieting other apps adds no wait here. Writing
                     // `active` is all it takes; BastionApp's collector schedules the job.
+                    if (!store.setActive(true)) {
+                        log("not-saved", t0)
+                        return@withLock null
+                    }
                     recordDefaultLauncher()
-                    store.setActive(true)
                     applyPlan(config, active = true)
                     log("on-plan", t0)
-                    withContext(Dispatchers.Main) { KioskHomeActivity.open(context) }
+                    withContext(Dispatchers.Main) {
+                        AdminSession.lock() // FR-017: an unlock from before kiosk ends here, whatever started it
+                        KioskHomeActivity.open(context)
+                    }
                     log("open-home", t0)
                     emptyList()
                 }
@@ -145,35 +166,42 @@ class KioskController(
             log("done", t0)
         }
         // 009 research R8: after the gate, so the schedule's own reconcile can switch if needed.
-        if (source == SwitchSource.MANUAL && problems.isEmpty()) schedule()?.recordManual(active = true)
+        if (source == SwitchSource.MANUAL && problems?.isEmpty() == true) schedule()?.recordManual(active = true)
         return problems
     }
 
     /**
      * Stops kiosk (007 research R2). [leaveLockTask] ends lock task from the session admin on
-     * screen, so Android keeps that screen; only the session admin passes one. Without it the
-     * off plan's empty allowlist ends lock task, as before 007. Does nothing if a switch is running.
+     * screen, so Android keeps that screen; passed only while one is open. Without it the off
+     * plan's empty allowlist ends lock task, as before 007. False when a switch is running and this
+     * call did nothing.
+     *
+     * Storage errors never keep the policies on (constitution II): the state is then off in memory
+     * ([KioskConfigStore.setActive]), and unreadable settings count as the defaults.
      */
     suspend fun stop(
         source: SwitchSource = SwitchSource.MANUAL,
         leaveLockTask: (suspend () -> Unit)? = null,
-    ) {
+    ): Boolean {
         if (!gate.tryBegin(KioskSwitch.STOPPING)) {
             Log.i(TAG, "busy")
-            return
+            return false
         }
         val t0 = SystemClock.elapsedRealtime()
         try {
             withContext(NonCancellable + io) {
                 mutex.withLock {
                     store.setActive(false)
+                    filePicker = null // this session's; the next one must not start with it allowed
                     val steps = StopSequence.steps(lockTaskActive(), leaveLockTask != null)
                     StopSequence.run(
                         steps = steps,
                         policy = policy,
                         self = self,
                         leave = leaveLockTask?.let { leave -> { withContext(Dispatchers.Main) { leave() } } },
-                        applyOffPlan = { applyPlan(store.config(), active = false) },
+                        applyOffPlan = {
+                            applyPlan(orOnIoError(KioskConfig(), TAG, "config") { store.config() }, active = false)
+                        },
                         log = { log(it, t0) },
                     )
                 }
@@ -183,11 +211,12 @@ class KioskController(
             log("done", t0)
         }
         if (source == SwitchSource.MANUAL) schedule()?.recordManual(active = false) // 009 research R8
+        return true
     }
 
     private fun lockTaskActive(): Boolean {
         if (!policy.isDeviceOwner()) return false
-        val am = context.getSystemService(ActivityManager::class.java)
+        val am = context.getSystemService(ActivityManager::class.java) ?: return false
         return am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
     }
 
@@ -195,10 +224,14 @@ class KioskController(
         Log.i(TAG, "$step ${SystemClock.elapsedRealtime() - t0}")
     }
 
-    /** Re-applies the plan for the current state, e.g. after a settings change (FR-015). */
-    suspend fun reapply() = mutex.withLock {
-        if (!policy.isDeviceOwner()) return@withLock
-        applyPlan(store.config(), store.state().active)
+    /**
+     * Re-applies the plan for the current state, e.g. after a settings change (FR-015). Not
+     * cancellable: closing the calling screen must not leave half a plan applied.
+     */
+    suspend fun reapply() = withContext(NonCancellable) {
+        mutex.withLock {
+            if (policy.isDeviceOwner()) applyPlan(store.config(), store.state().active)
+        }
     }
 
     /**
@@ -230,22 +263,34 @@ class KioskController(
      * 006 T036: after [stop], waits up to 60 s for the restore run ("Restoring apps…" shows
      * through `AppControl.phase`), puts the adb authorisation timeout back, deletes the stored
      * key, then clears device owner. Returns the apps still restricted so the admin can see them.
+     * A call while [removingOwner] does nothing and returns not removed.
      */
     suspend fun removeDeviceOwner(): OwnerRemoval {
         if (!policy.isDeviceOwner()) return OwnerRemoval(removed = true)
-        if (!UpdatePolicy.mayRemoveOwner(kioskActive = store.state().active)) return OwnerRemoval(removed = false)
-        stop()
-        val control = appControl()
-        val owed = control?.restoreForOwnerRemoval().orEmpty()
-        control?.forgetSetup()
-        val removed = mutex.withLock {
-            withContext(io) {
-                // The launcher keeps the default Home; the rule itself goes with the owner.
-                policy.setPersistentHome(enabled = false, launcher = null)
-                policy.clearDeviceOwner()
-            }
+        if (!_removingOwner.compareAndSet(expect = false, update = true)) return OwnerRemoval(removed = false)
+        try {
+            if (!UpdatePolicy.mayRemoveOwner(kioskActive = store.state().active)) return OwnerRemoval(removed = false)
+            stop()
+            val owed = appControl()?.restoreForOwnerRemoval().orEmpty()
+            return OwnerRemoval(giveUpOwner(), owed)
+        } finally {
+            _removingOwner.value = false
         }
-        return OwnerRemoval(removed, owed)
+    }
+
+    /**
+     * The part of [removeDeviceOwner] that can't be undone. Kiosk hours or another screen may have
+     * started kiosk during the restore wait, so it is refused again here, under the same mutex as a
+     * start and before the adb key goes.
+     */
+    private suspend fun giveUpOwner(): Boolean = withContext(NonCancellable + io) {
+        mutex.withLock {
+            if (!UpdatePolicy.mayRemoveOwner(kioskActive = store.state().active)) return@withLock false
+            appControl()?.forgetSetup()
+            // The launcher keeps the default Home; the rule itself goes with the owner.
+            policy.setPersistentHome(enabled = false, launcher = null)
+            policy.clearDeviceOwner()
+        }
     }
 
     /** Is [key] set right now? Lets the updater lift the install block for one session. */
@@ -259,15 +304,20 @@ class KioskController(
     /**
      * Runs the boot decision once per boot (R4); safe to call from several entry points. While
      * kiosk hours are on, the schedule makes it under its own mutex and sets its alarms again (009 T035).
+     * Not cancellable: the kiosk home calls it, and a rotation there must not drop the decision.
      */
-    suspend fun handleBootIfNeeded(): BootAction? {
-        val bootCount = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+    suspend fun handleBootIfNeeded(): BootAction? = withContext(NonCancellable) {
+        val bootCount = bootCount()
         val hours = schedule()
         var scheduled = false
         val action = mutex.withLock {
-            if (store.handledBootCount() == bootCount) return null
-            store.setHandledBootCount(bootCount)
+            if (handledBoot == bootCount || store.handledBootCount() == bootCount) return@withContext null
+            // Before the decision: a crash while carrying it out must not repeat at every Home start.
+            handledBoot = bootCount
+            orOnIoError(Unit, TAG, "boot count") { store.setHandledBootCount(bootCount) }
             val config = store.config()
+            // 009 R3: before the exit check, here and in the schedule's boot decision below.
+            if (config.shadeExit) allowNotifications()
             scheduled = hours != null && config.kioskHours.enabled
             if (scheduled) return@withLock null
             BootDecider.decide(
@@ -277,7 +327,7 @@ class KioskController(
                 startable = startProblems(config).isEmpty(),
             )
         }
-        if (scheduled) return hours?.reconcile(afterBoot = true)
+        if (scheduled) return@withContext hours?.reconcile(afterBoot = true)
         when (action) {
             null -> Unit
             BootAction.START_KIOSK -> start(SwitchSource.BOOT)
@@ -287,8 +337,21 @@ class KioskController(
                 AdminActivity.open(context, unlocked = false)
             }
         }
-        return action
+        action
     }
+
+    /** Called once each time Bastion's process starts; see [AppStart]. */
+    suspend fun onAppStart() {
+        if (!policy.isDeviceOwner()) return
+        when (AppStart.decide(store.handledBootCount(), bootCount())) {
+            AppStartAction.RECONCILE_HOURS -> schedule()?.reconcile(atAppStart = true)
+            AppStartAction.REAPPLY -> reapply()
+            AppStartAction.WAIT -> Unit
+        }
+    }
+
+    private fun bootCount(): Int =
+        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
     /**
      * Records the device's default launcher just before Bastion takes Home, so the off plan can
@@ -300,7 +363,7 @@ class KioskController(
         val info = context.packageManager
             .resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo ?: return
         if (info.packageName in setOf(self, "android", "com.android.settings")) return
-        store.setPreviousLauncher("${info.packageName}/${info.name}")
+        orOnIoError(Unit, TAG, "launcher") { store.setPreviousLauncher("${info.packageName}/${info.name}") }
     }
 
     /** Records the launcher Bastion replaces, so HOME can forward to it when kiosk is off. */
@@ -321,23 +384,40 @@ class KioskController(
 
     private suspend fun applyPolicies(config: KioskConfig, active: Boolean) = withContext(io) {
         // 006 T043: animations off during kiosk, back afterwards. Settings only, no adb (R7).
-        appControl()?.animations?.apply(off = active && config.hardening.noAnimations)
+        orOnIoError(Unit, TAG, "animations") {
+            appControl()?.animations?.apply(off = active && config.hardening.noAnimations)
+        }
         if (!policy.isDeviceOwner()) return@withContext
         val knoxReady = knox.isAvailable() &&
-            store.knoxLicense.first().status == KnoxStatus.ACTIVE
+            orOnIoError(false, TAG, "knox license") { store.knoxLicense.first().status == KnoxStatus.ACTIVE }
+        // Empty for a kiosk started before Bastion kept this set: an app taken off the list back
+        // then keeps its locked permissions until it is added again and kiosk stops. The apps on
+        // the list now are released as always.
+        val granted = orOnIoError(emptySet(), TAG, "granted apps") { store.grantedApps() }
         val plan = planner.plan(
-            config, active, knoxReady, listOfNotNull(filePicker), store.state().previousLauncher,
+            config, active, knoxReady, listOfNotNull(filePicker),
+            orOnIoError(null, TAG, "launcher") { store.state().previousLauncher }, granted,
         )
 
+        // Recorded before granting and shrunk only after releasing, so a crash in between can't
+        // lose track of a grant.
+        rememberGranted(granted + plan.permissionsGranted)
         PlanApplier.apply(policy, plan)
+        rememberGranted(plan.permissionsGranted.toSet())
 
         if (knox.isAvailable()) {
             val ok = knox.apply(plan.knox)
             knox.setVolumeKeyReports(active && knoxReady)
             if (!ok && knoxReady) {
-                store.setKnoxLicense(null, KnoxStatus.FAILED, "Knox refused the policy; license may have lapsed")
+                orOnIoError(Unit, TAG, "knox license") {
+                    store.setKnoxLicense(null, KnoxStatus.FAILED, "Knox refused the policy; license may have lapsed")
+                }
             }
         }
+    }
+
+    private suspend fun rememberGranted(apps: Set<String>) = orOnIoError(Unit, TAG, "granted apps") {
+        if (store.grantedApps() != apps) store.setGrantedApps(apps)
     }
 
     private companion object {
