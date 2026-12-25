@@ -125,8 +125,10 @@
 
 - **Decision**: Before installing, the downloaded file must pass all of these:
   1. its SHA-256 matches the published `.sha256` asset (FR-009e);
-  2. `PackageManager.getPackageArchiveInfo(path, GET_SIGNING_CERTIFICATES)` reports package
-     `com.bastion.kiosk`;
+  2. `PackageManager.getPackageArchiveInfo(path, GET_SIGNING_CERTIFICATES or GET_SIGNATURES)`
+     reports package `com.bastion.kiosk`. Both flags are needed: Android 9, 10 and early builds of
+     13 collect an archive's certificates only when `GET_SIGNATURES` is asked for. Only
+     `signingInfo` is judged, never `signatures`, and an APK whose signers can't be read is refused;
   3. its signing certificate set equals the installed one;
   4. its `longVersionCode` is higher than the installed one (FR-010).
 

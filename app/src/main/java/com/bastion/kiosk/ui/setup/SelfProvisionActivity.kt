@@ -361,9 +361,9 @@ private fun Prepare(checks: PrepareChecks, on: SetupCallbacks, appControl: Boole
     ) {
         if (!appControl) {
             StatusRow(
-                title = "No accounts on the device",
-                summary = "Bastion checks this when it connects",
-                done = false,
+                title = "Remove all accounts first",
+                summary = "Bastion can't see them yet. It checks when it connects.",
+                done = null,
                 actionLabel = "Accounts",
                 onAction = { on.onOpen(SettingsShortcut.Accounts) },
             )
@@ -399,15 +399,30 @@ private fun Prepare(checks: PrepareChecks, on: SetupCallbacks, appControl: Boole
 private fun Pairing(on: SetupCallbacks) {
     Group {
         GroupContent {
-            Column {
-                Text(
-                    "Open Wireless debugging → Pair device with pairing code. Then pull down the " +
-                        "notification and type the six-digit code there. Don't close the pairing dialog.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                TonalButton("Show notification", on.onShowNotification, Modifier.padding(top = 12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PairLine(1, "Tap Open Developer options, then Wireless debugging")
+                PairLine(2, "Tap Pair device with pairing code")
+                PairLine(3, "Pull down Bastion's notification and type the six-digit code") {
+                    TonalButton("Show notification", on.onShowNotification, Modifier.padding(top = 8.dp))
+                }
+                PairLine(4, "Keep the pairing dialog open until the notification says Paired")
             }
+        }
+    }
+}
+
+/** One numbered instruction, read as one item; [below] lines up with its text. */
+@Composable
+private fun PairLine(number: Int, text: String, below: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val color = MaterialTheme.colorScheme.onSurface
+        Text("$number.", style = MaterialTheme.typography.bodyLarge, color = color)
+        Column(Modifier.weight(1f)) {
+            Text(text, style = MaterialTheme.typography.bodyLarge, color = color)
+            below()
         }
     }
 }

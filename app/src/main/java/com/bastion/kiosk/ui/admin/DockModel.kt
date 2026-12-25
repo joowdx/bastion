@@ -74,16 +74,16 @@ data class DockModel(
             )
             return when {
                 input.switching == KioskSwitch.STARTING -> base.copy(
-                    label = "Starting…", mainEnabled = false, mainDisabledLook = false,
+                    label = STARTING, mainEnabled = false, mainDisabledLook = false,
                     fill = DockFill.Sweep, progressDescription = "Starting kiosk",
                 )
                 input.switching == KioskSwitch.STOPPING -> base.copy(
-                    main = DockMain.STOP, label = "Stopping…", mainEnabled = false, mainDisabledLook = false,
+                    main = DockMain.STOP, label = STOPPING, mainEnabled = false, mainDisabledLook = false,
                     fill = DockFill.Sweep, progressDescription = "Stopping kiosk",
                 )
                 // A run while kiosk runs shows in the state lines only; Stop never waits (FR-012).
                 input.active -> base.copy(
-                    backShown = true, main = DockMain.STOP, label = "Stop kiosk",
+                    backShown = true, main = DockMain.STOP, label = STOP,
                     mainEnabled = true, mainDisabledLook = false,
                 )
                 // Start stays available during a run and never waits for it (FR-011). The run shows
@@ -92,6 +92,23 @@ data class DockModel(
             }
         }
 
+        const val BACK = "Back to kiosk"
         private const val START = "Start kiosk"
+        private const val STARTING = "Starting…"
+        private const val STOP = "Stop kiosk"
+        private const val STOPPING = "Stopping…"
+
+        /** Every label the two buttons can show, for [dockStacked]. */
+        val LABELS = listOf(BACK, START, STARTING, STOP, STOPPING)
     }
+}
+
+/**
+ * Whether the dock's buttons stack, because a label wouldn't fit on one line in its half of
+ * [rowWidth] (005 FR-036). [labelWidths] covers every label the dock can show, not just the current
+ * ones, so a start or stop never changes the arrangement partway. All in the same unit.
+ */
+fun dockStacked(labelWidths: List<Int>, rowWidth: Int, gap: Int, buttonPadding: Int): Boolean {
+    val room = (rowWidth - gap) / 2 - 2 * buttonPadding
+    return labelWidths.any { it > room }
 }

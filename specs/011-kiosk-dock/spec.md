@@ -171,7 +171,8 @@ step through the recording frame by frame, then repeat with animations off.
 - **FR-005**: With kiosk off, the dock MUST show one full-width "Start kiosk" button, unavailable
   while a start problem exists.
 - **FR-006**: With kiosk running, the dock MUST show "Back to kiosk" and "Stop kiosk" side by
-  side, each half the dock's width.
+  side, each half the dock's width; at a font size where a label wouldn't fit in its half, stacked
+  at full width with "Stop kiosk" on top.
 - **FR-007**: Tapping "Start kiosk" MUST show an indeterminate fill with "Starting…" on the same
   button. Start MUST take no longer than it does today and MUST NOT wait for app quieting.
 - **FR-008**: Tapping "Stop kiosk" MUST shrink "Back to kiosk" to nothing and grow "Stop kiosk"

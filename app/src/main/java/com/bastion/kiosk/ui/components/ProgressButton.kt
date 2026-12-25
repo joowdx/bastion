@@ -56,13 +56,17 @@ private const val BAND = 0.35f
 private const val SWEEP_MS = 1200
 private const val FILL_ALPHA = 0.18f
 
+/** Space at each side of the label. */
+val ProgressButtonPadding = 24.dp
+
 /**
  * A pill button that changes in place (011 research R2, R3): its colours animate, its label
  * crossfades at a fixed size, and behind the label it can show a stepped fill ([progress], 0–1) or
  * a moving band ([sweeping]). While [enabled] is false it ignores taps but keeps its colours, so a
  * switch in progress never flashes grey; [disabledLook] draws Material's disabled colours.
  * With animations off every change is instant and a sweep becomes the still hourglass beside the
- * label (008 busy-button rule).
+ * label (008 busy-button rule). The label is one unwrapped line, so it holds still while the
+ * button's width animates; [wrapLabel] lets it wrap in a button whose width never changes.
  */
 @Composable
 fun ProgressButton(
@@ -76,6 +80,7 @@ fun ProgressButton(
     progress: Float? = null,
     sweeping: Boolean = false,
     progressDescription: String? = null,
+    wrapLabel: Boolean = false,
 ) {
     val animate = rememberAnimationsEnabled()
     val colorSpec = tween<Color>(motion(Motion.PAGE), easing = Motion.EMPHASIZED)
@@ -119,31 +124,31 @@ fun ProgressButton(
                 progressDescription?.let { stateDescription = it }
                 if (progress != null) progressBarRangeInfo = ProgressBarRangeInfo(progress.coerceIn(0f, 1f), 0f..1f)
             }
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = ProgressButtonPadding, vertical = 12.dp),
     ) {
         if (sweeping && !animate) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BusyMark(20.dp, fg)
-                ButtonLabel(label, fg)
+                ButtonLabel(label, fg, wrapLabel)
             }
         } else {
             // Both labels fill the width and centre themselves, so neither moves as the other fades.
             Crossfade(label, Modifier.fillMaxWidth(), animationSpec = tween(motion(Motion.SHORT)), label = "label") {
-                ButtonLabel(it, fg, Modifier.fillMaxWidth())
+                ButtonLabel(it, fg, wrapLabel, Modifier.fillMaxWidth())
             }
         }
     }
 }
 
 @Composable
-private fun ButtonLabel(text: String, color: Color, modifier: Modifier = Modifier) {
+private fun ButtonLabel(text: String, color: Color, wrap: Boolean, modifier: Modifier = Modifier) {
     Text(
         text,
         color = color,
         style = MaterialTheme.typography.labelLarge,
         textAlign = TextAlign.Center,
-        maxLines = 1,
-        softWrap = false,
+        maxLines = if (wrap) Int.MAX_VALUE else 1,
+        softWrap = wrap,
         overflow = TextOverflow.Clip,
         modifier = modifier,
     )

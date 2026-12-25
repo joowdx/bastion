@@ -28,17 +28,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.bastion.kiosk.R
 import com.bastion.kiosk.ui.theme.BastionShapes
 
 /** Alpha for a row that is shown but can't be used (FR-009). */
 private const val DIMMED = 0.45f
+
+private val RowGap = 16.dp
+
+/** Below this a [StatusRow]'s text breaks inside words beside its button (005 FR-036). */
+private val MinTextBesideButton = 160.dp
 
 /**
  * The shared row layout: leading slot, title, optional summary, optional reason line when
@@ -57,43 +64,55 @@ private fun RowShell(
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+        modifier.rowFrame(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(RowGap),
     ) {
         if (leading != null) Box(Modifier.alpha(if (enabled) 1f else DIMMED)) { leading() }
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = titleColor,
-                modifier = Modifier.alpha(if (enabled) 1f else DIMMED),
-            )
-            if (summary != null) {
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = summaryColor,
-                    modifier = Modifier.padding(top = 2.dp).alpha(if (enabled) 1f else DIMMED),
-                )
-            }
-            if (!enabled && disabledReason != null) {
-                Text(
-                    disabledReason,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
+        RowText(title, summary, Modifier.weight(1f), summaryColor, titleColor, enabled, disabledReason)
         if (trailing != null) {
             Row(
                 Modifier.alpha(if (enabled) 1f else DIMMED),
                 verticalAlignment = Alignment.CenterVertically,
                 content = trailing,
+            )
+        }
+    }
+}
+
+private fun Modifier.rowFrame() = fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 10.dp)
+
+@Composable
+private fun RowText(
+    title: String,
+    summary: String?,
+    modifier: Modifier,
+    summaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    enabled: Boolean = true,
+    disabledReason: String? = null,
+) {
+    Column(modifier) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = titleColor,
+            modifier = Modifier.alpha(if (enabled) 1f else DIMMED),
+        )
+        if (summary != null) {
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = summaryColor,
+                modifier = Modifier.padding(top = 2.dp).alpha(if (enabled) 1f else DIMMED),
+            )
+        }
+        if (!enabled && disabledReason != null) {
+            Text(
+                disabledReason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
     }
@@ -245,35 +264,98 @@ fun InfoRow(title: String, value: String?, valueColor: Color = MaterialTheme.col
 
 /**
  * A checklist item: done or not-done icon, title, optional summary, and an optional tonal button
- * at the right (FR-029).
+ * at the right, or under the text where that would squeeze it (FR-029, FR-036). [done] is null for
+ * an item Bastion can't check yet: no icon, and no state read aloud.
  */
 @Composable
 fun StatusRow(
     title: String,
-    done: Boolean,
+    done: Boolean?,
     summary: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    RowShell(
-        title = title,
-        summary = summary,
-        modifier = Modifier
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .semantics(mergeDescendants = onAction == null) { stateDescription = if (done) "Done" else "Not done" },
-        leading = {
-            Icon(
-                painterResource(if (done) R.drawable.ic_check else R.drawable.ic_pending),
-                contentDescription = null,
-                tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    val click = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
+    // One spoken item for the title and its state. The button stays an item of its own.
+    val spoken = Modifier.semantics(mergeDescendants = true) {
+        if (done != null) stateDescription = if (done) "Done" else "Not done"
+    }
+    val icon = @Composable {
+        // The empty box keeps the title in line with the rows that have an icon.
+        Box(Modifier.size(24.dp)) {
+            if (done != null) {
+                Icon(
+                    painterResource(if (done) R.drawable.ic_check else R.drawable.ic_pending),
+                    contentDescription = null,
+                    tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    if (actionLabel == null || onAction == null) {
+        RowShell(title = title, summary = summary, modifier = click.then(spoken), leading = icon)
+        return
+    }
+    Layout(
+        // A tappable row already reads its text as one item, so the state goes there.
+        modifier = click.then(if (onClick != null) spoken else Modifier).rowFrame(),
+        content = {
+            icon()
+            RowText(title, summary, if (onClick != null) Modifier else spoken)
+            TonalButton(actionLabel, onAction)
         },
-        trailing = if (actionLabel != null && onAction != null) {
-            { TonalButton(actionLabel, onAction) }
-        } else null,
-    )
+    ) { (iconSlot, textSlot, buttonSlot), constraints ->
+        val width = constraints.maxWidth
+        val gap = RowGap.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val iconBox = iconSlot.measure(loose)
+        val textStart = iconBox.width + gap
+        val below = statusActionBelow(
+            rowWidth = width,
+            buttonWidth = buttonSlot.maxIntrinsicWidth(Constraints.Infinity),
+            textWidth = textSlot.maxIntrinsicWidth(Constraints.Infinity),
+            iconWidth = iconBox.width,
+            gap = gap,
+            minText = MinTextBesideButton.roundToPx(),
+        )
+        val afterIcon = (width - textStart).coerceAtLeast(0)
+        val button = buttonSlot.measure(loose.copy(maxWidth = afterIcon))
+        val textWidth = if (below) afterIcon else afterIcon - gap - button.width
+        val text = textSlot.measure(loose.copy(minWidth = textWidth, maxWidth = textWidth))
+
+        val center = Alignment.CenterVertically
+        if (below) {
+            val line = maxOf(iconBox.height, text.height)
+            val buttonTop = line + 8.dp.roundToPx()
+            layout(width, buttonTop + button.height) {
+                iconBox.placeRelative(0, center.align(iconBox.height, line))
+                text.placeRelative(textStart, center.align(text.height, line))
+                button.placeRelative(textStart, buttonTop)
+            }
+        } else {
+            val height = maxOf(iconBox.height, text.height, button.height, constraints.minHeight)
+            layout(width, height) {
+                iconBox.placeRelative(0, center.align(iconBox.height, height))
+                text.placeRelative(textStart, center.align(text.height, height))
+                button.placeRelative(width - button.width, center.align(button.height, height))
+            }
+        }
+    }
 }
+
+/**
+ * Whether a [StatusRow]'s button goes under its text: beside the button the text would get less
+ * than [minText], and less than the [textWidth] it needs to stay on one line. All in the same unit.
+ */
+fun statusActionBelow(
+    rowWidth: Int,
+    buttonWidth: Int,
+    textWidth: Int,
+    iconWidth: Int,
+    gap: Int,
+    minText: Int,
+): Boolean = rowWidth - iconWidth - buttonWidth - 2 * gap < minOf(minText, textWidth)
 
 /** A problem that blocks the main action; tapping it opens where it can be fixed (FR-011). */
 @Composable

@@ -104,7 +104,7 @@ fun SetupChecklist(
     comboNeeded: Boolean,
     comboOn: Boolean,
     onOpenExit: () -> Unit,
-    onOpenAccessibility: () -> Unit,
+    onOpenAccessibility: (() -> Unit)?,
     shadeOn: Boolean = false,
 ) {
     Group(header = "Finish setup") {

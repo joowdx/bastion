@@ -65,4 +65,16 @@ class UpdatePolicyTest {
     @Test fun anyReleaseIsNewerThanADevelopmentBuild() {
         assertTrue(UpdatePolicy.mayInstall(false, v("0.0.1"), installed = null))
     }
+
+    // Free space: the install session keeps a second copy of the package
+
+    @Test fun downloadNeedsRoomForTwoCopies() {
+        assertTrue(UpdatePolicy.hasSpace(downloadBytes = 14, freeBytes = 28))
+        assertFalse(UpdatePolicy.hasSpace(downloadBytes = 14, freeBytes = 27))
+        assertFalse(UpdatePolicy.hasSpace(downloadBytes = 14, freeBytes = 0))
+    }
+
+    @Test fun unknownSizeSkipsTheSpaceCheck() {
+        assertTrue(UpdatePolicy.hasSpace(downloadBytes = -1, freeBytes = 0))
+    }
 }

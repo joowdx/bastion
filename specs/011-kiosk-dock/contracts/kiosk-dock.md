@@ -9,14 +9,17 @@
   1. State line, `bodyMedium`, `onSurfaceVariant`, wraps (FR-004).
   2. Hours next/hold line and skipped line when kiosk hours are on (009 wording).
   3. Run line (step or waiting) when present.
-  4. Button row, 52dp tall: [Back to kiosk (tonal)] [main (ProgressButton)].
+  4. Button row, 52dp tall: [Back to kiosk (tonal)] [main (ProgressButton)]. If any label the dock
+     can show wouldn't fit on one line in half the row (large fonts), the buttons stack at full
+     width instead, main on top, and labels may wrap. The choice depends only on the font and the
+     width, so it never changes during a start or stop.
 - One pane: full width. Two panes: the 400dp home pane's width.
 
 ## Motion (all durations through `motion()`)
 
 | Change | Motion |
 |--------|--------|
-| Back share 0.5 ↔ 0 | 300 ms emphasized; Back fades with its share |
+| Back share 0.5 ↔ 0 | 300 ms emphasized; Back fades with its share. Stacked, the dock's height follows the share and Back slides out below the main button |
 | Main colour START ↔ STOP, enabled ↔ disabled look | 300 ms colour animation |
 | Label change | 150 ms crossfade, same width |
 | Fill alpha in/out | 250 ms |

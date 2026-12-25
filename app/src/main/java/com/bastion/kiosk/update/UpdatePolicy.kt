@@ -20,6 +20,13 @@ object UpdatePolicy {
     fun mayInstall(kioskActive: Boolean, offered: AppVersion, installed: AppVersion?): Boolean =
         !kioskActive && AppVersion.isNewer(offered, installed)
 
+    /**
+     * Room for a download of [downloadBytes] and the second copy the install session keeps. A
+     * negative size means the server sent none, so there is nothing to check.
+     */
+    fun hasSpace(downloadBytes: Long, freeBytes: Long): Boolean =
+        downloadBytes < 0 || freeBytes >= downloadBytes * 2
+
     fun mayRemoveOwner(kioskActive: Boolean): Boolean = !kioskActive
 
     /** A result that arrives after kiosk started is dropped, never stored or shown. */

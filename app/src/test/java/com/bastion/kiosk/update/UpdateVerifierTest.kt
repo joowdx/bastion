@@ -1,5 +1,6 @@
 package com.bastion.kiosk.update
 
+import android.content.pm.PackageManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -64,6 +65,15 @@ class UpdateVerifierTest {
         assertNull(UpdateVerifier.expectedDigest("not a digest"))
         assertNull(UpdateVerifier.expectedDigest("abc123  file"))
         assertNull(UpdateVerifier.expectedDigest(""))
+    }
+
+    /** Android 9, 10 and early 13 read an archive's certificates only when asked with the old flag. */
+    @Test @Suppress("DEPRECATION")
+    fun archiveIsReadWithBothSignerFlags() {
+        assertEquals(
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES,
+            UpdateVerifier.ARCHIVE_FLAGS,
+        )
     }
 
     @Test fun messages() {

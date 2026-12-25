@@ -6,7 +6,8 @@
   button. An animated `backShare` (0 or 0.5) sets Back's width to `share × (width − gap)` and the
   gap to `gap × share / 0.5`. The main button takes the rest. Back is measured at that width with
   a one-line, unwrapped label clipped to its bounds, fades with the share, and isn't placed or
-  hit-tested below 1 px.
+  hit-tested below 1 px. When a label wouldn't fit in half the row the two stack
+  (contracts/kiosk-dock.md "Layout"), so a label is never clipped at rest.
 - **Rationale**: Both buttons exist in every running/stopping frame, so the width change is
   continuous; nothing is swapped out (FR-013). A `Row` with weights can't take a weight of 0.
 - **Alternatives**: `AnimatedVisibility(shrinkHorizontally)` on Back. It works, but the main

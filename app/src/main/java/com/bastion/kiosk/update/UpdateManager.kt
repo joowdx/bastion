@@ -3,7 +3,10 @@ package com.bastion.kiosk.update
 import android.content.Context
 import android.util.Log
 import com.bastion.kiosk.config.KioskConfigStore
+import com.bastion.kiosk.config.orOnIoError
 import com.bastion.kiosk.policy.KioskController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 sealed interface CheckResult {
     data object UpToDate : CheckResult
@@ -90,8 +93,9 @@ class UpdateManager(
             return false
         }
         suspend fun failStored(message: String): Boolean {
-            store.setUpdateError(message)
-            return fail(message)
+            fail(message) // first: it frees the space that storing the message may need
+            orOnIoError(Unit, TAG, "update error") { store.setUpdateError(message) }
+            return false
         }
 
         if (kioskActive()) return fail(KIOSK_ON)
@@ -106,7 +110,8 @@ class UpdateManager(
         }
 
         val expected = when (client.download(release.sha256Url, sum, MAX_SUM_BYTES)) {
-            is DownloadResult.Ok -> UpdateVerifier.expectedDigest(sum.readText())
+            is DownloadResult.Ok -> withContext(Dispatchers.IO) { UpdateVerifier.expectedDigest(sum.readText()) }
+            DownloadResult.NoSpace -> return failStored(NO_SPACE)
             else -> null
         } ?: return failStored(DOWNLOAD_FAILED)
 
@@ -114,16 +119,20 @@ class UpdateManager(
         val actual = when (val r = client.download(release.apkUrl, apk, MAX_APK_BYTES) { onState(InstallState.Downloading(it)) }) {
             is DownloadResult.Ok -> r.sha256
             DownloadResult.TooLarge -> return failStored("The download is too large.")
+            DownloadResult.NoSpace -> return failStored(NO_SPACE)
             DownloadResult.Failed -> return failStored(DOWNLOAD_FAILED)
         }
 
         onState(InstallState.Verifying)
-        val verification = UpdateVerifier.verify(UpdateVerifier.read(context, apk, expected, actual))
+        // Reading the certificates parses the whole package, too slow for the main thread.
+        val verification = withContext(Dispatchers.IO) {
+            UpdateVerifier.verify(UpdateVerifier.read(context, apk, expected, actual))
+        }
         if (verification != Verification.Ok) return failStored(verification.message)
 
         if (kioskActive()) return fail(KIOSK_ON)
         onState(InstallState.Installing)
-        store.setUpdateError(null)
+        orOnIoError(Unit, TAG, "update error") { store.setUpdateError(null) }
         if (!UpdateInstaller(context, store, controller).install(apk, release.version.toString())) {
             controller.reapply()
             return failStored("Android could not start the install. Try again.")
@@ -136,6 +145,7 @@ class UpdateManager(
         const val MAX_APK_BYTES = 50L * 1024 * 1024
         const val MAX_SUM_BYTES = 4L * 1024
         const val KIOSK_ON = "Stop kiosk mode before updating."
+        const val NO_SPACE = "Not enough free space to download the update. Free up some space and try again."
         const val DOWNLOAD_FAILED = "The download failed. Check the connection and try again."
     }
 }

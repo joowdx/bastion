@@ -1,5 +1,6 @@
 package com.bastion.kiosk.update
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -27,6 +28,16 @@ sealed interface Verification {
 object UpdateVerifier {
     private const val TAG = "UpdateVerifier"
     private val DIGEST = Regex("""^([0-9a-fA-F]{64})(\s|$)""")
+
+    /**
+     * Android 9, 10 and early builds of 13 collect an archive's certificates only when
+     * GET_SIGNATURES is asked for; without it `signingInfo` is null and every update looks unsigned.
+     * With both flags they fill `signingInfo`, the only field judged here: `signatures` holds just
+     * the oldest certificate once the key has been rotated.
+     */
+    @Suppress("DEPRECATION")
+    @SuppressLint("PackageManagerGetSignatures")
+    internal const val ARCHIVE_FLAGS = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
 
     data class Input(
         val expectedSha256: String,
@@ -56,7 +67,7 @@ object UpdateVerifier {
     /** Reads [apk] and the installed Bastion through PackageManager and builds the [Input]. */
     fun read(context: Context, apk: File, expectedSha256: String, actualSha256: String): Input {
         val pm = context.packageManager
-        val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+        val archive = pm.getPackageArchiveInfo(apk.path, ARCHIVE_FLAGS)
         val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         if (archive == null) Log.w(TAG, "could not read the downloaded package")
         return Input(
