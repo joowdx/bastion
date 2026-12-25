@@ -30,11 +30,12 @@
   `arm64-v8a`, `armeabi-v7a` and `x86_64`.
 - **Measured (T004)**: libadb also pulls in `bcprov-jdk15to18` 1.81, used for pairing
   (HKDF, AES-GCM), and `spake2-android` 2.2.1 (native). Unshrunk, they add about 2.1 MB of
-  arm64 native code plus about 5.8 MB of dex, which is over the limit. abiFilters don't help
-  per-device size, so release builds now use R8 (`isMinifyEnabled = true`, keep rules in
-  `app/proguard-rules.pro`).
+  arm64 native code plus about 5.8 MB of dex, which is over the limit. Release builds
+  now use R8 (`isMinifyEnabled = true`, keep rules in `app/proguard-rules.pro`).
   - Release before: 26.9 MB dex, 0.02 MB arm64 libs.
   - Release after: 2.9 MB dex, 2.15 MB arm64 libs.
+  - Later: the release is one APK for every device, so unused ABIs do cost download size. Leaving
+    out 32-bit `x86` and BouncyCastle's unused Picnic tables took it from 14.2 MB to 10.7 MB.
 
   The install shrinks overall. The R8 release build still has to be checked on a device.
 

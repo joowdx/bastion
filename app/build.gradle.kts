@@ -60,7 +60,15 @@ android {
             // libadb for pairing) so the install grows by less than 6 MB (SC-006).
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // One APK goes to every device, so each ABI adds to every download (003 research R2).
+            // 32-bit x86 is left out; debug builds keep all ABIs for emulators.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         }
+    }
+
+    packaging {
+        // Tables for BouncyCastle's Picnic signatures. R8 removes the only code that reads them.
+        resources { excludes += "org/bouncycastle/pqc/**" }
     }
 
     compileOptions {

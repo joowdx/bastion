@@ -102,6 +102,13 @@ jobs:
           buildconfig=$(find app/build/generated -path '*release*' -name BuildConfig.java | head -1)
           grep -q 'KNOX_SDK = false' "$buildconfig" || { echo "::error::Release was built with the Knox SDK"; exit 1; }
           grep -q 'OFFICIAL_RELEASE = true' "$buildconfig" || { echo "::error::Release is not marked official"; exit 1; }
+          files=$(unzip -Z1 "$apk")
+          for abi in arm64-v8a armeabi-v7a; do
+            grep -q "^lib/$abi/" <<< "$files" || { echo "::error::No native libraries for $abi"; exit 1; }
+          done
+          if grep -qE '^(lib/x86/|org/bouncycastle/pqc/)' <<< "$files"; then
+            echo "::error::The APK carries files no device uses (003 research R2)"; exit 1
+          fi
 
       - name: Package and notes
         run: |
