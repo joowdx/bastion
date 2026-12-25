@@ -254,8 +254,10 @@ else changes.
   - block Wi-Fi and Bluetooth setting changes (default off).
 - **FR-016c**: Turning kiosk mode off MUST lift every hardening control that applies only
   during kiosk mode.
-- **FR-017**: The admin screen MUST itself be reachable only through the PIN while kiosk mode
-  is running, and MUST ask for it again after 5 minutes without a touch, also while it is open.
+- **FR-017**: Once a PIN is set, the admin screen MUST be reachable only through it, with kiosk
+  mode on or off. It MUST ask for it again after the admin leaves Bastion, and after 5 minutes
+  without a touch, also while it is open. Coming back from a system screen Bastion itself opened
+  (file picker, Settings) isn't leaving. Setting the first PIN keeps the open screen open.
 - **FR-018**: Bastion MUST support recovery over a USB debugging connection that ends kiosk
   mode and clears the PIN without a factory reset.
 - **FR-019**: All settings MUST be stored on the device and survive reboots and app updates.

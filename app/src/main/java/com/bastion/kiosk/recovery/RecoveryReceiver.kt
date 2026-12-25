@@ -31,7 +31,7 @@ class RecoveryReceiver : BroadcastReceiver() {
                 }
                 Log.i(TAG, Recovery.report(stopped, pinCleared))
                 done("open admin") {
-                    AdminActivity.open(context, unlocked = true)
+                    AdminActivity.open(context, unlocked = true, clearTask = true)
                     true
                 }
             } finally {

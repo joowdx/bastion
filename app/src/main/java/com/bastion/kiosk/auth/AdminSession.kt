@@ -13,22 +13,41 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 open class AdminSession internal constructor(private val clock: () -> Long) {
     private var unlockedAt: Long? = null
 
-    fun unlock() { unlockedAt = clock() }
+    /** Changes with every unlock and [claim], so a screen that goes away can tell it was replaced. */
+    private var id = 0
+
+    fun unlock() {
+        id++
+        unlockedAt = clock()
+    }
+
     fun lock() { unlockedAt = null }
     fun isUnlocked(): Boolean = remainingMs() > 0
+
+    /** Whether the admin screen must ask for the PIN first, with kiosk on or off. */
+    fun needsPin(hasPin: Boolean): Boolean = hasPin && !isUnlocked()
+
+    /** An admin screen came to the front: the session is now its own. Returns the id for [leave]. */
+    fun claim(): Int = ++id
+
+    /**
+     * The screen that claimed [id] went away: the session ends. Android can report it late, so the
+     * session stays when the PIN was entered again or another admin screen claimed it meanwhile.
+     */
+    fun leave(id: Int) { if (id == this.id) lock() }
 
     fun remainingMs(): Long = unlockedAt?.let { (it + TTL_MS - clock()).coerceAtLeast(0) } ?: 0
 
     /** The admin did something: a session that is still valid starts over. An expired one stays expired. */
-    fun touch() { if (isUnlocked()) unlock() }
+    fun touch() { if (isUnlocked()) unlockedAt = clock() }
 
     /**
      * Watches the session for the admin screen in front: [onExpired] runs once it has run out while
-     * [guarded]. A screen that was never unlocked is left alone: that is Start, about to close it.
+     * [guarded]. A locked session is left alone: that is Start, about to close the screen.
      */
     suspend fun watch(guarded: Flow<Boolean>, onExpired: () -> Unit) =
         guarded.distinctUntilChanged().collectLatest { on ->
-            if (!on || !isUnlocked()) return@collectLatest
+            if (!on || unlockedAt == null) return@collectLatest
             while (isUnlocked()) delay(remainingMs())
             onExpired()
         }

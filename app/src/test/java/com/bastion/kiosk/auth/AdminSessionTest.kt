@@ -64,6 +64,54 @@ class AdminSessionTest {
         assertFalse(session.isUnlocked())
     }
 
+    @Test fun `the PIN is asked whenever one is set and the session isn't open`() {
+        assertTrue(session.needsPin(hasPin = true))
+        session.unlock()
+        assertFalse(session.needsPin(hasPin = true))
+        now += TTL_MS
+        assertTrue(session.needsPin(hasPin = true))
+        assertFalse(session.needsPin(hasPin = false))
+    }
+
+    @Test fun `leaving the screen ends its session`() {
+        session.unlock()
+        val shown = session.claim()
+        now += TTL_MS - 1
+        session.touch()
+        session.leave(shown)
+        assertFalse(session.isUnlocked())
+        assertTrue(session.needsPin(hasPin = true))
+    }
+
+    @Test fun `a screen reported gone late leaves the next PIN entry alone`() {
+        session.unlock()
+        val old = session.claim()
+        session.lock()
+        session.unlock()
+        session.leave(old)
+        assertTrue(session.isUnlocked())
+    }
+
+    @Test fun `closing one admin screen leaves the session to the one below`() {
+        session.unlock()
+        val above = session.claim()
+        val below = session.claim() // back in front before Android stops the one above
+        session.leave(above)
+        assertTrue(session.isUnlocked())
+        session.leave(below)
+        assertFalse(session.isUnlocked())
+    }
+
+    @Test fun `coming to the front never extends or opens a session`() {
+        session.claim()
+        assertFalse(session.isUnlocked())
+        session.unlock()
+        now += TTL_MS - 1
+        session.claim()
+        now += 1
+        assertFalse(session.isUnlocked())
+    }
+
     // --- watch: the open admin screen ---
 
     private fun TestScope.watched(guarded: MutableStateFlow<Boolean>, unlocked: Boolean = true): Pair<AdminSession, () -> Int> {
@@ -95,12 +143,34 @@ class AdminSessionTest {
         assertEquals(1, fired())
     }
 
-    @Test fun `nothing happens with kiosk off or during a switch`() = runTest {
+    @Test fun `nothing happens without a PIN or during a switch`() = runTest {
         val guarded = MutableStateFlow(true)
         val (_, fired) = watched(guarded)
         guarded.value = false
         advanceTimeBy(TTL_MS * 2); runCurrent()
         assertEquals(0, fired())
+    }
+
+    @Test fun `a session that ran out during a switch is told after it`() = runTest {
+        val guarded = MutableStateFlow(true)
+        val (_, fired) = watched(guarded)
+        guarded.value = false
+        advanceTimeBy(TTL_MS); runCurrent()
+        assertEquals(0, fired())
+        guarded.value = true
+        runCurrent()
+        assertEquals(1, fired())
+    }
+
+    @Test fun `a first PIN set on an open screen starts the five minutes`() = runTest {
+        val hasPin = MutableStateFlow(false)
+        val (s, fired) = watched(hasPin, unlocked = false)
+        s.unlock()
+        hasPin.value = true
+        advanceTimeBy(TTL_MS - 1); runCurrent()
+        assertEquals(0, fired())
+        advanceTimeBy(1); runCurrent()
+        assertEquals(1, fired())
     }
 
     @Test fun `a start from a locked screen isn't sent to the PIN before it closes`() = runTest {

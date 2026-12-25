@@ -117,7 +117,8 @@ ask for the current PIN when one is set. Keep the file private: it carries the P
   notifications also show in the shade during kiosk; lock task mode stops them from opening
   anything outside the kiosk, and quick settings stay off.
 - After 5 wrong PINs, entry is blocked for 30 s, doubling each round up to 15 minutes.
-- During kiosk the admin screen goes back to the PIN after 5 minutes without a touch.
+- Once a PIN is set, opening Bastion always asks for it, with kiosk on or off. It asks again when
+  you come back after leaving Bastion, and after 5 minutes without a touch.
 - Changing the admin PIN asks for the current one. If it is lost, use the recovery below.
 
 ## Kiosk hours

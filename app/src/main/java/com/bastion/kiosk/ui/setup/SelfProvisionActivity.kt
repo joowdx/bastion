@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.bastion.kiosk.BastionApp
+import com.bastion.kiosk.auth.AdminSession
 import com.bastion.kiosk.R
 import com.bastion.kiosk.provision.PairingNotification
 import com.bastion.kiosk.provision.SelfProvisionSession
@@ -87,6 +88,9 @@ class SelfProvisionActivity : ComponentActivity() {
     private var developerOptions by mutableStateOf(false)
     private var wirelessDebugging by mutableStateOf<Boolean?>(null) // null while checking
 
+    /** Set while a Settings screen opened from here is in front; that isn't leaving Bastion. */
+    private var inSettings = false
+
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted && PairingNotification.enabled(this)) startPairing()
@@ -116,8 +120,21 @@ class SelfProvisionActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        inSettings = false
         if (!::session.isInitialized) return
         refreshChecks()
+    }
+
+    /** Working through the setup isn't an idle admin (001 FR-017). */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        AdminSession.touch()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving Bastion from here ends the admin session too (001 FR-017).
+        if (!isChangingConfigurations && !isFinishing && !inSettings) AdminSession.lock()
     }
 
     override fun onDestroy() {
@@ -198,7 +215,7 @@ class SelfProvisionActivity : ComponentActivity() {
     }
 
     private fun open(shortcut: SettingsShortcut) {
-        runCatching { startActivity(shortcut.intent(this)) }
+        runCatching { startActivity(shortcut.intent(this)) }.onSuccess { inSettings = true }
     }
 
     private val callbacks by lazy {

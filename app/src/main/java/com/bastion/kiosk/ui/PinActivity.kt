@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -63,6 +64,7 @@ import com.bastion.kiosk.auth.AdminSession
 import com.bastion.kiosk.auth.PinGate
 import com.bastion.kiosk.auth.PinHasher
 import com.bastion.kiosk.auth.PinText
+import com.bastion.kiosk.config.orOnIoError
 import com.bastion.kiosk.ui.components.PrimaryButton
 import com.bastion.kiosk.ui.components.TextAction
 import com.bastion.kiosk.ui.theme.BastionShapes
@@ -70,6 +72,7 @@ import com.bastion.kiosk.ui.theme.BastionTheme
 import com.bastion.kiosk.ui.theme.rememberAnimationsEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -82,6 +85,7 @@ open class PinActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = BastionApp.from(this)
+        onBackPressedDispatcher.addCallback(this) { cancel() }
         setContent {
             BastionTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -120,9 +124,17 @@ open class PinActivity : ComponentActivity() {
         AdminActivity.open(this, unlocked = true)
     }
 
-    /** Cancel on the PIN pad. */
+    /** Cancel on the PIN pad, and Back. */
     protected open fun cancel() {
-        finish()
+        val app = BastionApp.from(this)
+        app.scope.launch {
+            // This screen must close even when the settings can't be read.
+            val locked = orOnIoError(false, "Bastion.Pin", "PIN state") {
+                AdminSession.needsPin(app.store.hasPin.first())
+            }
+            if (locked) AdminActivity.closeAll()
+            finish()
+        }
     }
 
     companion object {

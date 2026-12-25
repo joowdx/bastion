@@ -57,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -64,7 +65,7 @@ import java.io.IOException
 
 /**
  * Admin screen: the admin home and its category pages (005 contracts/admin-navigation.md).
- * Behind the PIN while kiosk runs (FR-017).
+ * Behind the PIN whenever one is set, with kiosk on or off (FR-017).
  */
 open class AdminActivity : ComponentActivity() {
     private val app by lazy { BastionApp.from(this) }
@@ -81,15 +82,25 @@ open class AdminActivity : ComponentActivity() {
     private var installState by mutableStateOf<InstallState?>(null)
     /** Checks and downloads stop when the admin screen goes away (004 research R6). */
     private val updateJobs = mutableListOf<Job>()
-    /** Runs between onResume and onPause: sends an idle screen back to the PIN (FR-017). */
+    /**
+     * Runs from onResume to onStop: sends an idle screen back to the PIN (FR-017). Not only to
+     * onPause: in Android 9's split screen the half without focus is paused but still visible.
+     */
     private var sessionWatch: Job? = null
 
     /** The open page, so leaving the admin area or a fresh unlock returns to the home. */
     private var nav: AdminNavState? = null
     /** The session ran out: the PIN screen comes next, and a new admin screen after it. */
     private var toPin = false
-    /** Set while Bastion opens a screen of its own (file picker, Accessibility settings): keep the page. */
+    /**
+     * Set while Bastion opens a screen of its own (file picker, Accessibility settings): keep the
+     * page, and the session until it runs out.
+     */
     private var keepPage = false
+    /** Nothing is drawn behind a PIN that still has to be entered (FR-017). */
+    private var unlocked by mutableStateOf(false)
+    /** This screen's claim on the session, which ends when the screen goes away. */
+    private var sessionId = 0
 
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         closeFilePicker()
@@ -112,6 +123,7 @@ open class AdminActivity : ComponentActivity() {
         }
 
         override fun setPin(pin: String) {
+            keepUnlocked()
             save { app.store.setPin(pin) }
         }
 
@@ -127,7 +139,7 @@ open class AdminActivity : ComponentActivity() {
                             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                                 .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
                         )
-                    }
+                    }.onFailure { keepPage = false }
                 }
             }
         }
@@ -170,13 +182,9 @@ open class AdminActivity : ComponentActivity() {
 
         override fun stop() {
             if (switching()) return
-            // App scope: a rotation during the stop must not skip the lock below. This screen
-            // stays open on the admin home page (007 FR-003).
+            // This screen stays open on the admin home page (007 FR-003), so its session goes on.
             val leave = leaveAction()
-            app.scope.launch {
-                app.controller.stop(leaveLockTask = leave)
-                AdminSession.lock()
-            }
+            app.scope.launch { app.controller.stop(leaveLockTask = leave) }
         }
 
         override fun backToKiosk() {
@@ -211,6 +219,8 @@ open class AdminActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) lockIfFromLauncher(intent)
+        screens += this
         lifecycleScope.launch(app.storageErrors) { app.controller.rememberPreviousLauncher() }
         setContent {
             BastionTheme {
@@ -237,7 +247,7 @@ open class AdminActivity : ComponentActivity() {
                     val s = state
                     val k = knox
                     val pinSet = hasPin
-                    if (c != null && s != null && k != null && pinSet != null) {
+                    if (c != null && s != null && k != null && pinSet != null && (unlocked || !pinSet)) {
                         val ui = AdminUi(
                             config = c,
                             state = s,
@@ -295,7 +305,7 @@ open class AdminActivity : ComponentActivity() {
      */
     protected open fun leaveAction(): (suspend () -> Unit)? = null
 
-    /** Sends a locked admin back to the PIN while kiosk runs. */
+    /** Sends a locked admin back to the PIN. */
     protected open fun openPin() {
         PinActivity.open(this)
     }
@@ -307,6 +317,25 @@ open class AdminActivity : ComponentActivity() {
         finish()
     }
 
+    /**
+     * Opening Bastion from the launcher always asks again (FR-017), also when a session was kept for
+     * a screen Bastion had opened ([keepPage]). Bastion's own intents to this screen have no action.
+     */
+    private fun lockIfFromLauncher(intent: Intent) {
+        if (intent.action == Intent.ACTION_MAIN) AdminSession.lock()
+    }
+
+    private fun showSession() {
+        unlocked = AdminSession.isUnlocked()
+        sessionId = AdminSession.claim()
+    }
+
+    /** A first PIN set from this open screen must not close it. */
+    private fun keepUnlocked() {
+        AdminSession.unlock()
+        showSession()
+    }
+
     override fun onUserInteraction() {
         super.onUserInteraction()
         AdminSession.touch()
@@ -314,6 +343,7 @@ open class AdminActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        lockIfFromLauncher(intent)
         // Opened again by a fresh unlock: start from the home.
         nav?.reset()
     }
@@ -321,6 +351,7 @@ open class AdminActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         keepPage = false
+        showSession()
         comboOn = ComboKeyService.isEnabled(this)
         notificationsUsable = app.exitNotifier.usable()
         deviceOwner = app.controller.isDeviceOwner()
@@ -329,38 +360,41 @@ open class AdminActivity : ComponentActivity() {
         lifecycleScope.launch(app.storageErrors) { appSetup = app.appControl.setup() }
         lifecycleScope.launch(app.storageErrors) { refreshMissingApps() } // one may have been installed meanwhile
         lifecycleScope.launch(app.storageErrors) {
-            if (app.store.state().active && !AdminSession.isUnlocked()) {
+            if (AdminSession.needsPin(app.store.hasPin.first())) {
                 backToPin()
                 return@launch
             }
             // Automatic check: kiosk off, at most once per 24 h, fails silently (FR-009).
             if (app.updates.autoCheckDue()) updateJobs += lifecycleScope.launch(app.storageErrors) { app.updates.check(auto = true) }
         }
-        sessionWatch = lifecycleScope.launch(app.storageErrors) {
-            val kioskIdle = combine(app.store.state, app.controller.switching) { state, switching ->
-                state.active && switching == KioskSwitch.IDLE
-            }
-            AdminSession.watch(kioskIdle, ::backToPin)
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
         sessionWatch?.cancel()
+        sessionWatch = lifecycleScope.launch(app.storageErrors) {
+            val guarded = combine(app.store.hasPin, app.controller.switching) { hasPin, switching ->
+                hasPin && switching == KioskSwitch.IDLE
+            }
+            AdminSession.watch(guarded, ::backToPin)
+        }
     }
 
     override fun onStop() {
         super.onStop()
+        sessionWatch?.cancel()
         // A committed install carries on in Android; everything before it stops here.
         updateJobs.forEach { it.cancel() }
         updateJobs.clear()
         checking = false
         if (installState !is InstallState.Installing) installState = null
-        // Leaving the admin area returns to the home next time; rotation keeps the page.
-        if (!isChangingConfigurations && !keepPage) nav?.reset()
+        // Leaving the admin area asks for the PIN and starts from the home next time; rotation
+        // keeps both.
+        if (!isChangingConfigurations && !keepPage) {
+            AdminSession.leave(sessionId)
+            unlocked = false
+            nav?.reset()
+        }
     }
 
     override fun onDestroy() {
+        screens -= this
         if (isFinishing && !toPin) {
             Results.owner.value = null
             Results.transfer.value = null
@@ -447,6 +481,7 @@ open class AdminActivity : ComponentActivity() {
     private fun confirmImport() {
         val (bundle, _) = pendingImport ?: return
         pendingImport = null
+        keepUnlocked() // the file may bring the first PIN
         app.scope.launch {
             Results.transfer.value = try {
                 // Importing never starts or stops kiosk, also when the file brings kiosk hours.
@@ -513,7 +548,11 @@ open class AdminActivity : ComponentActivity() {
         installState = InstallState.Downloading(0)
         updateJobs += lifecycleScope.launch(app.storageErrors) {
             try {
-                app.updates.install { s -> installState = s }
+                app.updates.install { s ->
+                    installState = s
+                    // A slow download isn't an idle screen. Reported from a worker thread.
+                    runOnUiThread { AdminSession.touch() }
+                }
             } finally {
                 if (installState !is InstallState.Installing && installState !is InstallState.Failed) installState = null
             }
@@ -562,12 +601,21 @@ open class AdminActivity : ComponentActivity() {
         private const val EXPORT_NAME = "bastion-config.txt"
         private val IMPORT_TYPES = arrayOf("text/plain", "application/octet-stream")
 
-        /** [unlocked] is trusted because only Bastion's own code can call this. */
-        fun open(context: Context, unlocked: Boolean) {
+        /** The admin screens that exist, on screen or not. Main thread only. */
+        private val screens = mutableSetOf<AdminActivity>()
+
+        /** Closes the admin screens below a cancelled PIN: they would only ask for it again. */
+        fun closeAll() = screens.toList().forEach { it.finish() }
+
+        /**
+         * [unlocked] is trusted because only Bastion's own code can call this. [clearTask] also closes
+         * a PIN screen left open below.
+         */
+        fun open(context: Context, unlocked: Boolean, clearTask: Boolean = false) {
             if (unlocked) AdminSession.unlock()
+            val clear = if (clearTask) Intent.FLAG_ACTIVITY_CLEAR_TASK else Intent.FLAG_ACTIVITY_CLEAR_TOP
             context.startActivity(
-                Intent(context, AdminActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                Intent(context, AdminActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or clear),
             )
         }
     }

@@ -34,8 +34,8 @@ the signer check with `WrongSigner`.
 
 **PIN confirmation (Install, Remove, Change PIN, Export, and an import that replaces the PIN)**
 
-The admin screen only asks for the PIN while kiosk is on, and all of these work with kiosk off.
-So each action's confirmation dialog has its own PIN field (FR-009d, FR-015).
+One PIN entry keeps the admin screen open for a while (001 FR-017), and someone else may pick the
+device up meanwhile. So each action's confirmation dialog has its own PIN field (FR-009d, FR-015).
 - The dialog shows the PIN field only when a PIN is set. If no PIN is set yet, it asks for a
   plain confirmation, because the admin screen is already open to whoever holds the device.
 - It checks the PIN the way `PinActivity` does, through `PinGate.attempt`, with the same
@@ -47,11 +47,11 @@ So each action's confirmation dialog has its own PIN field (FR-009d, FR-015).
 **Install**
 1. The admin taps Install, then confirms with the PIN in the dialog.
 2. Kiosk must be off: `mayInstall` is checked again.
-3. Download → verify (R7) → store `update_pending_to` → commit the session.
+3. Download (its progress counts as a touch for 001 FR-017) → verify (R7) → store `update_pending_to` → commit the session.
 4. Android replaces Bastion. `MY_PACKAGE_REPLACED` arrives, and BootReceiver checks:
    - kiosk active → `resumeAfterUpdate` (001 FR-012a, unchanged);
-   - else, if `update_pending_to` is set → clear it and open AdminActivity. With kiosk off,
-     AdminActivity opens without the PIN, as it does today.
+   - else, if `update_pending_to` is set → clear it and open AdminActivity, which asks for the
+     PIN when one is set (001 FR-017).
 5. On a failure status, the receiver stores `update_last_error`, clears `update_pending_to` and
    deletes the file.
 

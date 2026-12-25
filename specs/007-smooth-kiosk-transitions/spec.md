@@ -116,6 +116,6 @@ After the admin taps Start kiosk, the device goes from the admin screen to the k
 - Scope is the admin-initiated start and stop and the other stop paths in FR-013. The look of Bastion's starting screen, system bar timing on Bastion's own screens, and launching kiosk apps from the grid are out of scope unless a fix for this feature changes them.
 - Likely causes, to be confirmed in planning: the kiosk on/off changes, including granting or releasing every kiosk app's permissions, run while the admin screen waits, which would explain the freeze; clearing the kiosk app list makes Android close every locked screen, the admin screen included, which is why it vanishes; and Bastion's home screen decides whether to forward Home to the normal launcher using a fixed time window, which would let the launcher flash when the switch is slow.
 - The adb recovery broadcast, used only when the admin is locked out, is out of scope. It still ends kiosk fully, but it may close the admin screen and reopen it, as today.
-- Stopping still locks the admin session as today; with kiosk off the admin screen needs no PIN, so it stays usable.
+- Stopping keeps the admin session, so the admin screen stays usable without another PIN entry until the admin leaves it or 5 minutes pass without a touch (001 FR-017).
 - Verification runs on a release build installed through the normal release and update path, not a direct install.
 - No change to constitution principles: Bastion stays Device Owner only, offline, with no lockout path, and the switch logic stays testable.

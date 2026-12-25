@@ -17,9 +17,16 @@ import kotlinx.coroutines.launch
  * path, so the pinned app's own task is brought forward instead.
  */
 object KioskReturn {
-    /** Never in front of the pinned app without a way out of it (009 FR-009). Pure. */
-    fun bringsAppForward(mode: KioskMode, fallbackShowing: Boolean, exits: Set<OnDeviceExit>): Boolean =
-        mode == KioskMode.SINGLE_APP && !fallbackShowing && OnDeviceExits.enough(mode, exits)
+    /**
+     * Never in front of the pinned app without a way out of it (009 FR-009). With kiosk off the
+     * kiosk home forwards Home instead: the PIN also shows then (001 FR-017). Pure.
+     */
+    fun bringsAppForward(
+        kioskOn: Boolean,
+        mode: KioskMode,
+        fallbackShowing: Boolean,
+        exits: Set<OnDeviceExit>,
+    ): Boolean = kioskOn && mode == KioskMode.SINGLE_APP && !fallbackShowing && OnDeviceExits.enough(mode, exits)
 
     fun toKiosk(activity: Activity) {
         AdminSession.lock() // back in the kiosk, the admin asks for the PIN again (001 FR-017)
@@ -27,8 +34,9 @@ object KioskReturn {
         app.scope.launch {
             // This screen must close even when the settings can't be read; the kiosk home then decides.
             val config = orOnIoError(KioskConfig(), "Bastion.Return", "config") { app.store.config() }
+            val kioskOn = orOnIoError(false, "Bastion.Return", "state") { app.store.state().active }
             val exits = app.controller.onDeviceExits(config)
-            val forward = bringsAppForward(config.mode, KioskHomeActivity.fallbackShowing, exits) &&
+            val forward = bringsAppForward(kioskOn, config.mode, KioskHomeActivity.fallbackShowing, exits) &&
                 bringForward(activity, config.cleanPackages(activity.packageName).firstOrNull())
             // Finishing alone can uncover the admin, a file picker or another task instead of the
             // kiosk home, so ask for the kiosk home itself. With the pinned app in front it must not

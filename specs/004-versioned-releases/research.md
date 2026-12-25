@@ -154,8 +154,8 @@
   - **Manifest**: declare `REQUEST_INSTALL_PACKAGES`.
   - **After the update**: Android kills Bastion. Before committing, Bastion stores
     `pendingUpdateTo`. On `MY_PACKAGE_REPLACED`, BootReceiver sees that kiosk is inactive and
-    an update was pending, clears the flag and opens `AdminActivity`. With kiosk off,
-    AdminActivity does not ask for the PIN, which is the existing behaviour.
+    an update was pending, clears the flag and opens `AdminActivity`, which asks for the PIN when
+    one is set (001 FR-017).
   - **Failure**: the receiver gets `STATUS_FAILURE*` and the admin screen shows the message.
     The old version keeps running (FR-011).
 - **Rationale**: it uses the device owner right Bastion already has (principle I), with no
@@ -173,8 +173,8 @@
 ## R10. Leaving device owner in release builds
 
 - **Decision**: Add "Remove Bastion as device owner" to the admin screen.
-  - It sits behind a confirmation dialog that asks for the admin PIN. The admin screen itself
-    only asks for the PIN while kiosk is on, so the dialog has to ask.
+  - It sits behind a confirmation dialog that asks for the admin PIN. One PIN entry keeps the
+    admin screen open for a while (001 FR-017), so the dialog asks again.
   - It is allowed only with kiosk off.
   - It calls `controller.stop()`, then a new `KioskPolicy.clearDeviceOwner()`. `DpmKioskPolicy`
     implements it with `clearDeviceOwnerApp(packageName)`, so the call stays behind the one

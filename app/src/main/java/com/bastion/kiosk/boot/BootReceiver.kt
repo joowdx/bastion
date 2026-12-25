@@ -41,7 +41,7 @@ class BootReceiver : BroadcastReceiver() {
             app.store.setPendingUpdate(null)
             app.store.setLatestRelease(null, null)
             app.controller.reapply() // restores any install restriction lifted for the session
-            AdminActivity.open(context, unlocked = false) // kiosk is off: no PIN, as before
+            AdminActivity.open(context, unlocked = false)
         }
     }
 }

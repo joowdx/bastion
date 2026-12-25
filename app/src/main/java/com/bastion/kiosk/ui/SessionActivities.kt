@@ -18,11 +18,6 @@ import java.lang.ref.WeakReference
 
 /** The PIN screen during a kiosk session. */
 class SessionPinActivity : PinActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        onBackPressedDispatcher.addCallback(this) { KioskReturn.toKiosk(this@SessionPinActivity) }
-    }
-
     /**
      * Stays in this task: no NEW_TASK. [PinActivity] finishes this screen afterwards. CLEAR_TOP
      * replaces a session admin the exit combo or notification opened this PIN over, and its file picker.
@@ -31,6 +26,7 @@ class SessionPinActivity : PinActivity() {
         startActivity(Intent(this, SessionAdminActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
 
+    /** Also for Back. */
     override fun cancel() = KioskReturn.toKiosk(this)
 
     companion object {

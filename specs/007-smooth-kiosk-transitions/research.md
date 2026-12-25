@@ -104,6 +104,8 @@ so Bastion holds a single locked task.
   under it (the exit combo can open the PIN over one). In every other case it opens
   the kiosk home before it finishes, and the grid or fallback screen resumes. Finishing alone isn't
   enough: the PIN can be on top of the session admin or its file picker, or in a task of its own.
+  With kiosk off, when a session admin left open after Stop asks for the PIN again (001 FR-017),
+  the pinned app is never brought forward: the kiosk home forwards Home.
 
 After Stop, the session admin stays on top of the kiosk home. When it is closed, the kiosk home
 resumes, sees kiosk off, and forwards Home as today.

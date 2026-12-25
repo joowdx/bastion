@@ -44,7 +44,7 @@ app picker.
 | Tap a category row | `selected = category` (one pane: the page replaces the home; two panes: the right pane shows it) |
 | Back or the title bar's back button on a category page (one pane) | `selected = null` |
 | Back on the home | v0.5.0 behaviour (the activity handles it) |
-| Back to kiosk, Stop kiosk, session lock, `onStop` | Same as v0.5.0; `selected` is reset to `null`. The session also locks on an open screen (001 FR-017) |
+| Back to kiosk, Stop kiosk, session lock, `onStop` | Same as v0.5.0; `selected` is reset to `null`. The session also locks on an open screen, and when the admin leaves it, with kiosk on or off (001 FR-017) |
 | Rotation or pane-count change | `selected` and open dialogs are kept |
 | Window ≥ 840 dp wide | Two panes; if `selected == null`, the first visible category is shown on the right but not "entered" (back still leaves the admin) |
 | A warning row on the status card | Opens the category that fixes it (no app chosen → Kiosk) |
